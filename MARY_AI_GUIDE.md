@@ -202,12 +202,12 @@ Live-edit the code from the host: add `-v "$PWD/thelady:/var/www/html/thelady:Z"
 - **M3U playlists** live in `thelady/m3u/`.
 - URL parameter: `?source=...` takes **everything after `?source=`** (not `URLSearchParams`), so the source may contain its own `?` and `&`, for example a YouTube playlist URL. The value is treated as data and never executed.
 - `isLocalServer()` is true for hostnames `localhost`, `127.0.0.1`, `::1`. In that case remote playlists go through `thelady/tace-fetch.php`; there is **no direct-fetch fallback**. `isLocalServer()` is defined twice in the file (around lines 1301 and 4921).
-- YouTube: IFrame API (`https://www.youtube.com/iframe_api`); playlists are read from the embedded player, with no YouTube Data API key required.
+- YouTube: the IFrame API plays videos; optional playlist-order lookup uses `thelady/youtube-playlist.php` and a server-side `YOUTUBE_API_KEY`. If unavailable, the player falls back to the IFrame playlist. Python-only and static Surge hosting do not run this PHP endpoint.
 
 ### 9.2 Security notes (do not weaken)
 - `tace-fetch.php` (and the Python equivalent in `mary.py`) is a proxy: it must stay local-only. The PHP file checks that Host is localhost, the client IP is loopback/private, and that no `X-Forwarded-For`, `Forwarded` or `X-Real-IP` header is present; `apache.conf` adds an Apache rule too. Never expose it to the internet.
 - `mary.py` blocks private IP targets and unsafe redirects: keep that (SSRF protection).
-- The app does not use a YouTube Data API key; keep API credentials out of the browser source.
+- Keep YouTube API credentials out of browser source and Git. For Cloud Run, store the key in Secret Manager, grant the runtime service account access to that secret, and expose it to the container as the `YOUTUBE_API_KEY` environment variable. Enable the YouTube Data API and restrict the key to that API. The public endpoint can consume quota even when the key is secret: configure quota and Cloud Run abuse/rate controls before publishing; browser-origin checks alone cannot prevent abuse.
 - Never commit passwords, tokens or `.env` files. Do not suggest `chmod 777`.
 
 ### 9.3 Governance (read before changing the code)

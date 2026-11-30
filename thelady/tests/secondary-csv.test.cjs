@@ -1,0 +1,238 @@
+const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const { join } = require("node:path");
+const test = require("node:test");
+const vm = require("node:vm");
+
+const player = readFileSync(join(__dirname, "../music.html"), "utf8");
+
+function section(start, end) {
+    const from = player.indexOf(start);
+    const to = player.indexOf(end, from);
+    assert.ok(from >= 0 && to > from, `Missing player section: ${start}`);
+    return player.slice(from, to);
+}
+
+function createPlayer() {
+    const listeners = {};
+    const played = [];
+    const select = {
+        options: [],
+        value: "",
+        disabled: true,
+        replaceChildren() { this.options = []; },
+        append(option) { this.options.push(option); }
+    };
+    const context = {
+        state: {
+            sourceType: "csv",
+            series: [
+                { author: "A", title: "Nested", urlFileName: "nested.csv" },
+                { author: "A", title: "Primary next", urlFileName: "primary.mp3" }
+            ],
+            index: 0,
+            currentUrl: "nested.csv",
+            playing: false,
+            paused: false
+        },
+        activeSecondaryPlaylist: null,
+        secondaryPlaybackInProgress: false,
+        youtubePlaylistGeneration: 0,
+        primaryMediaGeneration: 0,
+        primaryPlaybackRequested: false,
+        handlingAudioEnd: false,
+        autoplayCheckbox: { checked: true },
+        repeatCheckbox: { checked: false },
+        stationSelect: {
+            value: "0",
+            addEventListener: (name, callback) => { listeners[`station-${name}`] = callback; }
+        },
+        youtubePlaylistSelect: select,
+        youtubePlayer: null,
+        document: { createElement: () => ({}) },
+        audio: {
+            pause() {},
+            play: async () => { played.push(context.state.currentUrl); },
+            addEventListener: (name, callback) => { listeners[name] = callback; }
+        },
+        fetchPlaylist: async () => ({
+            ok: true,
+            text: async () => "Author|Title|urlFileName|urlLyric\nA|One|one.mp3|\nA|Two|two.mp3|"
+        }),
+        cacheBustedURL: value => value,
+        serverURL: value => value,
+        isCSV: value => value.endsWith(".csv"),
+        isM3U: () => false,
+        isStream: () => false,
+        isYouTube: value => value.startsWith("https://youtube.example/"),
+        normalizeYouTubeUrl: () => "https://youtube.example/video",
+        validate() {},
+        clearHTTPGuard() {},
+        hideAutoplayPrompt() {},
+        stopPrimaryNoAudioTimer() {},
+        stopPrimaryStallMonitor() {},
+        stopMetadataMonitor() {},
+        fillRecordFields() {},
+        showRecord() {},
+        updateSourceType() {},
+        updateStationList() {},
+        updateDebug() {},
+        rememberLastPlayback() {},
+        guardRemoteRequest: () => true,
+        resetPrimaryRecovery() {},
+        playAttemptGeneration: 0,
+        message() {},
+        prepareRecord(record) {
+            context.activeSecondaryPlaylist = null;
+            context.state.currentUrl = record.urlFileName;
+            context.primaryMediaGeneration++;
+        },
+        console
+    };
+    vm.createContext(context);
+    vm.runInContext(
+        section("async function loadCSVIntoSecondary(", "/* =========================================================\n   LOAD CSV"),
+        context
+    );
+    vm.runInContext(
+        section('audio.addEventListener(\n    "ended"', "/* =========================================================\n   AUDIO ERROR"),
+        context
+    );
+    vm.runInContext(
+        section('stationSelect.addEventListener(', "/* =========================================================\n   YOUTUBE PLAYLIST SELECT"),
+        context
+    );
+    return { context, listeners, played, select };
+}
+
+test("nested CSV plays all native rows before advancing the primary playlist", async () => {
+    const { context, listeners, played, select } = createPlayer();
+    await context.playRecord(context.state.series[0]);
+    assert.equal(context.state.series.length, 2);
+    assert.equal(select.options.length, 2);
+    assert.equal(context.activeSecondaryPlaylist.started, true);
+    assert.deepEqual(played, ["one.mp3"]);
+
+    await listeners.ended();
+    assert.deepEqual(played, ["one.mp3", "two.mp3"]);
+    assert.equal(context.state.index, 0);
+    assert.equal(select.value, "1");
+
+    await listeners.ended();
+    assert.deepEqual(played, ["one.mp3", "two.mp3", "primary.mp3"]);
+    assert.equal(context.state.index, 1);
+});
+
+test("selecting a primary CSV starts its first secondary row", async () => {
+    const { context, listeners, played, select } = createPlayer();
+    await listeners["station-change"]();
+    assert.equal(select.options.length, 2);
+    assert.equal(context.activeSecondaryPlaylist.started, true);
+    assert.deepEqual(played, ["one.mp3"]);
+    await listeners.ended();
+    assert.deepEqual(played, ["one.mp3", "two.mp3"]);
+});
+
+test("loading a primary CSV prepares its nested CSV even with autoplay disabled", async () => {
+    const { context, played, select } = createPlayer();
+    context.autoplayCheckbox.checked = false;
+    context.fetchPlaylist = async url => ({
+        ok: true,
+        text: async () => url === "primary.csv"
+            ? "Author|Title|urlFileName|urlLyric\nA|Nested|nested.csv|"
+            : "Author|Title|urlFileName|urlLyric\nA|One|one.mp3|"
+    });
+    context.getHashRowIndex = () => null;
+    context.primaryRecovery = null;
+    context.showAutoplayPrompt = () => {};
+    context.isBlockedRemoteHTTP = () => false;
+    vm.runInContext(
+        section("async function loadCSV(\n", "/* =========================================================\n   DIRECT YOUTUBE RECORD"),
+        context
+    );
+    await context.loadCSV("primary.csv", false);
+    assert.equal(context.state.series[0].urlFileName, "nested.csv");
+    assert.equal(select.options.length, 1);
+    assert.equal(context.activeSecondaryPlaylist.started, false);
+    assert.deepEqual(played, []);
+    await context.playRecord(context.state.series[0], true);
+    assert.equal(context.activeSecondaryPlaylist.started, true);
+    assert.deepEqual(played, ["one.mp3"]);
+});
+
+test("secondary YouTube records cannot replace their owning CSV playlist", async () => {
+    const { context } = createPlayer();
+    context.activeSecondaryPlaylist = {
+        kind: "csv", list: "nested.csv", index: 0, started: true, records: []
+    };
+    let playedUrl;
+    context.playRecord = async record => {
+        playedUrl = record.urlFileName;
+        context.activeSecondaryPlaylist = null;
+    };
+    await context.playSecondaryCSVRecord({
+        urlFileName: "https://youtube.example/watch?v=one&list=another"
+    });
+    assert.equal(playedUrl, "https://youtube.example/video");
+    assert.equal(context.activeSecondaryPlaylist.list, "nested.csv");
+});
+
+test("YouTube end advances the primary list only after the secondary CSV ends", async () => {
+    const start = player.indexOf('if (\n                                                activeSecondaryPlaylist?.kind === "csv"');
+    const end = player.indexOf("else if (", start);
+    assert.ok(start >= 0 && end > start);
+    const branch = player.slice(start, end).replace(
+        "advanceSecondaryCSVPlaylist()",
+        "return advanceSecondaryCSVPlaylist()"
+    );
+    let advanced = true;
+    let primaryAdvances = 0;
+    const context = {
+        activeSecondaryPlaylist: { kind: "csv" },
+        handlingYouTubeEnd: true,
+        advanceSecondaryCSVPlaylist: async () => advanced,
+        playNextLoadedRecord: async usePrimaryIndex => {
+            assert.equal(usePrimaryIndex, true);
+            primaryAdvances++;
+        },
+        message: text => { throw new Error(text); },
+        updateDebug() {}
+    };
+    vm.createContext(context);
+    const onEnded = vm.runInContext(`(function () { ${branch} })`, context);
+    await onEnded();
+    assert.equal(primaryAdvances, 0);
+    advanced = false;
+    await onEnded();
+    assert.equal(primaryAdvances, 1);
+});
+
+test("after a secondary CSV, primary advancement uses the connector index", async () => {
+    const { context } = createPlayer();
+    context.state.series = [
+        { author: "A", title: "Duplicate", urlFileName: "one.mp3" },
+        { author: "A", title: "Nested", urlFileName: "nested.csv" },
+        { author: "A", title: "Next", urlFileName: "next.mp3" }
+    ];
+    context.state.index = 1;
+    context.state.currentUrl = "one.mp3";
+    vm.runInContext(
+        section("async function playNextLoadedRecord(", "/* =========================================================\n   SAVE"),
+        context
+    );
+    await context.playNextLoadedRecord(true);
+    assert.equal(context.state.index, 2);
+    assert.equal(context.state.currentUrl, "next.mp3");
+});
+
+test("YouTube player playlist positions do not overwrite a CSV position", () => {
+    const { context, select } = createPlayer();
+    context.activeSecondaryPlaylist = { kind: "csv", index: 1 };
+    context.youtubePlayer = { getPlaylistIndex: () => 0 };
+    select.disabled = false;
+    select.value = "1";
+    vm.runInContext(section("function syncYouTubePlaylistSelection()", "/*\n * getPlaylist()"), context);
+    context.syncYouTubePlaylistSelection();
+    assert.equal(context.activeSecondaryPlaylist.index, 1);
+    assert.equal(select.value, "1");
+});

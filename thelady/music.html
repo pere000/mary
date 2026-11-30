@@ -601,7 +601,7 @@ main.container {
                 </div> <!--https://diaspora.psyco.fr/uploads/images/2353330d16f643e206ed.webp-->
             </a>
         </div>
-                    <span style='color:#BF9903;padding-left:23px;'><b>Our Lady Of The Light</b></span>
+                    <span style='color:#BF9903;padding-left:23px;'><b><a href="https://diaspora.psyco.fr/tags/trondiasporapsycofr_1768744041982" target="_blank" style="color:#BF9903;text-decoration:none;">Our Lady Of The Light ▶</a></b></span>
         <div style="width:100%;text-align:center;"><img src="img/divider.png" style="width:90%;"></div><br>
 <div>
 
@@ -707,7 +707,7 @@ main.container {
 
 <div id="autoplayPrompt" role="dialog" aria-live="assertive">
     <div id="autoplayPromptContent">
-        <div><b style='color:maroon'>The browser prevented autoplay</b>. <br><b style='font-size:24px;'>Click to Start</b></div>
+        <div><b style='color:maroon'>YouTube video ready</b>. <br><b style='font-size:24px;'>Click PLAY to start</b></div>
         <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
           <button id="autoplayPlayButton" type="button">PLAY</button>
           <button id="autoplayCancelButton" type="button">CANCEL</button>
@@ -716,7 +716,7 @@ main.container {
 </div>
 
 <div style='width:100%;display:block;text-align:center;'>
-<img src='https://diaspora.psyco.fr/uploads/images/070cb9f6d1ddbe8723f2.webp' style='width:100%;'>
+<img src='img/070cb9f6d1ddbe8723f2.webp' style='width:100%;'>
 </div><br><br>
 
 
@@ -811,7 +811,7 @@ main.container {
 </div>
 </div>
 <div id="debug"></div>
-<br>
+<!--<br>
 <div style="width:100%;text-align:center;padding:10px 0 20px 0;cursor:pointer;color:maroon;font-weight:bold;font-size:25px;"><a href="htm/howToDo.html" target="_blank;" style="">Chat HowToDo</a></div>
 <div id="local-irc" style="display: block;text-align:center;">
 
@@ -823,7 +823,7 @@ main.container {
         style="border: 0;"
         loading="lazy">
     </iframe>
-</div>
+</div>-->
 </main>
 
 
@@ -838,7 +838,7 @@ main.container {
         </div>
         <div style='text-align:left;padding-left:15px;' onclick="window.open('htm/howToUseThisResource.html', '_blank', 'noopener'); document.getElementById('urlFileName').value='csv/howToUse.csv'; loadAction();">
             <img src='img/howToUseThisApp.png' style='width:65%;cursor:pointer;'>
-            <div style='font weight:bold;color:maroon;padding-left:30px;'><i>To install the App, click the link above and use the instructions.</i></div>
+            <div style='font weight:bold;color:maroon;padding-left:30px;'><i>To install the App, click the link above and follow the instructions.</i></div>
         </div>
         <br>
 
@@ -925,8 +925,24 @@ main.container {
 
 </aside>
 
-</div><!-- .page-layout -->
 
+
+
+
+</div><!-- .page-layout -->
+<br>
+<div style="width:100%;text-align:left;padding:10px 0 20px 26.5%;cursor:pointer;color:maroon;font-weight:bold;font-size:25px;"><a href="htm/howToDo.html" target="_blank;" style="">Chat HowToDo</a> <br>LiberaChat site (Direct): <a href="https://web.libera.chat/##theLady" target="_blank">##theLady Chat</a></div>
+<div id="local-irc" style="display: block;text-align:center;">
+
+    <iframe
+        src="https://web.libera.chat/##theLady"
+        title="Libera.Chat — ##theLady"
+        width="100%"
+        height="600"
+        style="border: 0;"
+        loading="lazy">
+    </iframe>
+</div>
 <script>
 
 "use strict";
@@ -2232,6 +2248,13 @@ function youtubePlaylistInfo(value) {
             return null;
         }
 
+        /*
+         * RD... identifiers are YouTube-generated Radio/Mix queues.
+         * Keep them as playlist sources and hand them directly to the
+         * YouTube player. The app must not enumerate or advance these queues.
+         */
+        const isRadio = /^RD/i.test(list);
+
         const requestedIndex =
             Number.parseInt(
                 url.searchParams.get("index"),
@@ -2250,7 +2273,9 @@ function youtubePlaylistInfo(value) {
                         0,
                         requestedIndex - 1
                     )
-                    : 0
+                    : 0,
+
+            isRadio
         };
     }
     catch (error) {
@@ -2517,6 +2542,7 @@ function syncYouTubePlaylistSelection() {
 
     if (
         !youtubePlayer ||
+        activeSecondaryPlaylist?.kind === "csv" ||
         youtubePlaylistSelect.disabled
     ) {
         return;
@@ -2618,10 +2644,14 @@ function restartYouTubeSource(
 
     if (playlistInfo) {
 
-        youtubePlayer.loadPlaylist({
-            list: playlistInfo.list,
-            index
-        });
+        youtubePlayer.loadPlaylist(
+            activeSecondaryPlaylist?.apiIds
+                ? youtubePlaylistLoadArgs(index)
+                : {
+                    list: playlistInfo.list,
+                    index
+                }
+        );
 
     }
     else {
@@ -2989,6 +3019,7 @@ function startSecondaryNoAudioTimer(expectedIndex = null) {
     if (
         !autoplayCheckbox.checked ||
         repeatCheckbox.checked ||
+        activeSecondaryPlaylist?.kind === "csv" ||
         !activeSecondaryPlaylist
     ) {
         return;
@@ -3065,6 +3096,20 @@ function startYouTubeWatchdog() {
                 60000
             ) {
 
+                if (activeSecondaryPlaylist.kind === "csv") {
+                    youtubeNoAudioSince = null;
+                    advanceSecondaryCSVPlaylist()
+                        .then(advanced => {
+                            if (!advanced) {
+                                return playNextLoadedRecord(true);
+                            }
+                        })
+                        .catch(error => {
+                            message(`Secondary CSV playback failed:\n${error.message}`, "error");
+                        });
+                    return;
+                }
+
                 // Stalled item: advance within the Secondary Playlist, or
                 // fall through to the next Primary Playlist item; never
                 // restart the Secondary Playlist from its first item.
@@ -3104,6 +3149,116 @@ function startYouTubeWatchdog() {
 }
 
 
+const YOUTUBE_PLAYLIST_CACHE_MS = 24 * 60 * 60 * 1000;
+const YOUTUBE_PLAYLIST_MAX_ITEMS = 200;
+
+/* Playlist order from the same-origin backend (cached in localStorage). */
+async function fetchYouTubePlaylistItems(listId) {
+
+    const cacheKey = `TACE_YT_PL_${listId}`;
+
+    try {
+        const cached = JSON.parse(localStorage.getItem(cacheKey) || "null");
+
+        if (cached && Date.now() - cached.time < YOUTUBE_PLAYLIST_CACHE_MS) {
+            return cached.items;
+        }
+    }
+    catch (error) { /* ignore bad cache */ }
+
+    try {
+        const items = [];
+        let pageToken = "";
+        let pages = 0;
+
+        while (items.length < YOUTUBE_PLAYLIST_MAX_ITEMS && pages < 10) {
+            pages++;
+
+            const url = new URL("youtube-playlist.php", document.baseURI);
+            url.searchParams.set("playlist", listId);
+            if (pageToken) {
+                url.searchParams.set("page", pageToken);
+            }
+
+            const response = await fetch(url);
+
+            if (!response.ok) {
+                throw new Error(`Backend returned HTTP ${response.status}`);
+            }
+
+            const data = await response.json();
+
+            for (const item of data.items || []) {
+
+                const snippet = item.snippet || {};
+                const id = snippet.resourceId?.videoId;
+                const privacy = item.status?.privacyStatus;
+
+                if (
+                    !id ||
+                    privacy === "private" ||
+                    snippet.title === "Deleted video" ||
+                    snippet.title === "Private video"
+                ) {
+                    continue;
+                }
+
+                items.push({
+                    id,
+                    title: snippet.title || id,
+                    author: snippet.videoOwnerChannelTitle || "YouTube"
+                });
+            }
+
+            pageToken = data.nextPageToken;
+
+            if (!pageToken) {
+                break;
+            }
+        }
+
+        const result = items.slice(0, YOUTUBE_PLAYLIST_MAX_ITEMS);
+
+        if (!result.length) {
+            return null;
+        }
+
+        try {
+            localStorage.setItem(
+                cacheKey,
+                JSON.stringify({ time: Date.now(), items: result })
+            );
+        }
+        catch (error) { /* storage full or disabled */ }
+
+        return result;
+    }
+    catch (error) {
+        console.error("YouTube playlist lookup failed:", error);
+        message("YouTube playlist lookup unavailable; using the embedded player's playlist.", "info");
+        return null;
+    }
+}
+
+
+/* Arguments for loadPlaylist/cuePlaylist: an explicit ID list when the
+ * API order is known, otherwise YouTube's own playlist. */
+function youtubePlaylistLoadArgs(index) {
+
+    if (activeSecondaryPlaylist?.apiIds) {
+        return {
+            playlist: activeSecondaryPlaylist.apiIds,
+            index
+        };
+    }
+
+    return {
+        list: activeSecondaryPlaylist?.list,
+        index
+    };
+}
+
+
 async function loadYouTubeSource(
     videoId,
     playlistInfo,
@@ -3112,6 +3267,100 @@ async function loadYouTubeSource(
 
     const loadGeneration =
         ++youtubePlaylistLoadGeneration;
+
+    /*
+     * YouTube Radio/Mix (RD...) queues belong entirely to YouTube.
+     * Do not query the Data API, enumerate getPlaylist(), or construct an
+     * application-managed Secondary Playlist for these dynamic queues.
+     */
+    if (playlistInfo?.isRadio) {
+
+        updateYouTubePlaylist([], 0);
+
+        const radioOption =
+            document.createElement("option");
+
+        radioOption.textContent =
+            "YouTube Radio — managed by YouTube";
+
+        youtubePlaylistSelect.replaceChildren(radioOption);
+        youtubePlaylistSelect.disabled = true;
+
+        try {
+            youtubePlayer.stopVideo();
+        }
+        catch (error) {
+            /* The player may not yet have a stoppable video. */
+        }
+
+        const radioArgs = {
+            list: playlistInfo.list,
+            index: playlistInfo.index
+        };
+
+        youtubePlayer[shouldPlay ? "loadPlaylist" : "cuePlaylist"](
+            radioArgs
+        );
+
+        console.log(
+            "askTace debug: handing YouTube Radio queue to YouTube player.",
+            radioArgs
+        );
+
+        return;
+    }
+
+    if (playlistInfo) {
+
+        const apiItems =
+            await fetchYouTubePlaylistItems(playlistInfo.list);
+
+        if (loadGeneration !== youtubePlaylistLoadGeneration) {
+            return;
+        }
+
+        const apiIndex =
+            apiItems ? apiItems.findIndex(item => item.id === videoId) : -1;
+
+        if (apiItems && apiIndex >= 0) {
+
+            const ids = apiItems.map(item => item.id);
+
+            activeSecondaryPlaylist = {
+                kind: "youtube",
+                list: playlistInfo.list,
+                apiIds: ids,
+                index: apiIndex,
+                records: apiItems.map(item => ({
+                    author: csvSafeField(item.author),
+                    title: csvSafeField(item.title),
+                    urlFileName: "",
+                    urlLyric: ""
+                }))
+            };
+
+            try {
+                youtubePlayer.stopVideo();
+            }
+            catch (error) { /* nothing to stop yet */ }
+
+            youtubePlayer[shouldPlay ? "loadPlaylist" : "cuePlaylist"]({
+                playlist: ids,
+                index: apiIndex
+            });
+
+            updateYouTubePlaylist(
+                ids,
+                apiIndex,
+                true,
+                playlistInfo.list
+            );
+
+            activeSecondaryPlaylist.apiIds = ids;
+
+            return;
+        }
+    }
 
     if (!playlistInfo) {
 
@@ -3449,6 +3698,11 @@ async function loadYouTubeRecordV4(
                                             ) {
 
                                                 advanceSecondaryCSVPlaylist()
+                                                    .then(advanced => {
+                                                        if (!advanced) {
+                                                            return playNextLoadedRecord(true);
+                                                        }
+                                                    })
                                                     .catch(error => {
                                                         message(
                                                             `Custom CSV playlist playback failed:\n${error.message}`,
@@ -3459,6 +3713,23 @@ async function loadYouTubeRecordV4(
                                                         handlingYouTubeEnd = false;
                                                         updateDebug();
                                                     });
+
+                                            }
+                                            else if (
+                                                youtubePlaylistInfo(state.currentUrl)?.isRadio
+                                            ) {
+
+                                                // YouTube owns Radio/Mix queue progression.
+                                                // Never restart the seed video or advance it
+                                                // through the app's Secondary Playlist logic.
+                                                state.playing = false;
+                                                state.paused = false;
+                                                youtubeNoAudioSince = Date.now();
+                                                handlingYouTubeEnd = false;
+
+                                                console.log(
+                                                    "askTace debug: YouTube Radio item ended; leaving queue progression to YouTube."
+                                                );
 
                                             }
                                             else if (repeatCheckbox.checked) {
@@ -3639,10 +3910,29 @@ async function loadYouTubeRecordV4(
                                             !repeatCheckbox.checked &&
                                             [2, 5, 100, 101, 150].includes(event.data)
                                         ) {
+                                            const failedPlaylist = activeSecondaryPlaylist;
                                             setTimeout(() => {
 
                                                 // YouTube may already have moved on by itself.
-                                                if (state.playing) {
+                                                if (
+                                                    state.playing ||
+                                                    activeSecondaryPlaylist !== failedPlaylist ||
+                                                    (failedPlaylist &&
+                                                        Number.parseInt(youtubePlaylistSelect.value, 10) !== failedIndex)
+                                                ) {
+                                                    return;
+                                                }
+
+                                                if (failedPlaylist?.kind === "csv") {
+                                                    advanceSecondaryCSVPlaylist()
+                                                        .then(advanced => {
+                                                            if (!advanced) {
+                                                                return playNextLoadedRecord(true);
+                                                            }
+                                                        })
+                                                        .catch(error => {
+                                                            message(`Secondary CSV playback failed:\n${error.message}`, "error");
+                                                        });
                                                     return;
                                                 }
 
@@ -4128,7 +4418,7 @@ async function loadM3U(
          * HTTP guard here.  Loading a playlist is allowed; playback of its
          * selected HTTP entry waits for the dedicated real-user PLAY prompt.
          */
-        if (isBlockedRemoteHTTP(selectedRecord.urlFileName)) {
+        if (!isCSV(selectedRecord.urlFileName) && isBlockedRemoteHTTP(selectedRecord.urlFileName)) {
             state.playing = false;
             state.paused = false;
             stopPrimaryNoAudioTimer();
@@ -4138,7 +4428,9 @@ async function loadM3U(
         else {
             try {
                 await playRecord(
-                    selectedRecord
+                    selectedRecord,
+                    false,
+                    true
                 );
             }
             catch (error) {
@@ -4164,9 +4456,12 @@ async function loadM3U(
     }
     else if (prepareAudio) {
 
-        prepareRecord(
-            selectedRecord
-        );
+        if (isCSV(selectedRecord.urlFileName)) {
+            await playRecord(selectedRecord, false, false);
+        }
+        else {
+            prepareRecord(selectedRecord);
+        }
     }
 
     if (shouldPlay && !state.playing) {
@@ -5381,7 +5676,7 @@ async function playSecondaryCSVRecord(record) {
                 ...record,
                 /* Do not let the YouTube URL's own list= parameter
                    replace the CSV that owns the Secondary Playlist. */
-                urlFileName: youtubePlaybackUrl(record.urlFileName)
+                urlFileName: normalizeYouTubeUrl(record.urlFileName)
             }
             : record;
 
@@ -5437,7 +5732,7 @@ async function advanceSecondaryCSVPlaylist() {
         youtubePlaylistSelect.disabled = true;
         state.playing = false;
         state.paused = false;
-        message("Custom CSV playlist finished.", "success");
+        message("Secondary playlist finished. Continuing with the next Primary Playlist item.", "success");
         updateDebug();
         return false;
     }
@@ -5459,7 +5754,7 @@ async function advanceSecondaryCSVPlaylist() {
    PLAY RECORD
    ========================================================= */
 
-async function playRecord(record, userInitiated = false) {
+async function playRecord(record, userInitiated = false, playNestedCSV = userInitiated || autoplayCheckbox.checked) {
 
     validate(record);
 
@@ -5467,7 +5762,12 @@ async function playRecord(record, userInitiated = false) {
      * HTTP is guarded only for automatic/programmatic playback.
      * An explicit PLAY action must be allowed to make the real media request.
      */
-    if (!userInitiated && !isYouTube(record.urlFileName)) {
+    if (
+        !userInitiated &&
+        !isYouTube(record.urlFileName) &&
+        !isCSV(record.urlFileName) &&
+        !isM3U(record.urlFileName)
+    ) {
         const guardDecision =
             guardRemoteRequest(
                 record.urlFileName,
@@ -5507,28 +5807,61 @@ async function playRecord(record, userInitiated = false) {
     }
 
     /*
-     * A playlist entry can itself point to another CSV/M3U.
-     * Resolve that entry immediately instead of sending the playlist
-     * URL to the <audio> element and waiting for the 30-second recovery.
+     * A primary playlist entry can point to a secondary CSV.
+     * Keep the current Primary Playlist (state.series) intact and load
+     * the referenced CSV only into the Secondary Playlist.
      */
-    if (
-        isCSV(record.urlFileName)
-    ) {
+    if (isCSV(record.urlFileName)) {
 
-        /*
-         * A nested CSV becomes the active series.
-         * loadCSV() selects and plays its first record.
-         * Do not restore the connector record afterward.
-         */
-        await loadCSV(
-            cacheBustedURL(
-                serverURL(
-                    record.urlFileName
-                )
-            ),
-            true
-        );
+        clearHTTPGuard();
+        hideAutoplayPrompt();
+        stopPrimaryNoAudioTimer();
+        stopMetadataMonitor();
 
+        if (audio) {
+            audio.pause();
+        }
+
+        if (
+            youtubePlayer &&
+            typeof youtubePlayer.stopVideo === "function"
+        ) {
+            youtubePlayer.stopVideo();
+        }
+
+        state.playing = false;
+        state.paused = false;
+        state.awaitingUserPlay = false;
+
+        fillRecordFields(record);
+        showRecord(record);
+        updateSourceType(record);
+
+        const secondaryRecords =
+            await loadCSVIntoSecondary(record.urlFileName);
+
+        updateStationList();
+        stationSelect.value = String(state.index);
+        youtubePlaylistSelect.value = "0";
+
+        if (playNestedCSV && secondaryRecords[0]) {
+            activeSecondaryPlaylist.index = 0;
+            activeSecondaryPlaylist.started = true;
+            await playSecondaryCSVRecord(secondaryRecords[0]);
+            youtubePlaylistSelect.value = "0";
+            message(
+                `CSV playlist loaded in Secondary Playlist: ${secondaryRecords.length} records. Playing item 1.`,
+                "success"
+            );
+        }
+        else {
+            message(
+                `CSV playlist loaded in Secondary Playlist: ${secondaryRecords.length} records. Click a Secondary item to play.`,
+                "success"
+            );
+        }
+
+        updateDebug();
         return;
     }
 
@@ -5882,7 +6215,7 @@ async function loadCSV(
          * HTTP guard here.  Loading a playlist is allowed; playback of its
          * selected HTTP entry waits for the dedicated real-user PLAY prompt.
          */
-        if (isBlockedRemoteHTTP(selectedRecord.urlFileName)) {
+        if (!isCSV(selectedRecord.urlFileName) && isBlockedRemoteHTTP(selectedRecord.urlFileName)) {
             state.playing = false;
             state.paused = false;
             stopPrimaryNoAudioTimer();
@@ -5892,7 +6225,9 @@ async function loadCSV(
         else {
             try {
                 await playRecord(
-                    selectedRecord
+                    selectedRecord,
+                    false,
+                    true
                 );
             }
             catch (error) {
@@ -5918,9 +6253,12 @@ async function loadCSV(
     }
     else if (prepareAudio) {
 
-        prepareRecord(
-            selectedRecord
-        );
+        if (isCSV(selectedRecord.urlFileName)) {
+            await playRecord(selectedRecord, false, false);
+        }
+        else {
+            prepareRecord(selectedRecord);
+        }
     }
 
     if (shouldPlay && !state.playing && !primaryRecovery) {
@@ -7180,6 +7518,7 @@ stationSelect.addEventListener(
 
                 if (autoplayCheckbox.checked && secondaryRecords[0]) {
                     activeSecondaryPlaylist.index = 0;
+                    activeSecondaryPlaylist.started = true;
                     await playSecondaryCSVRecord(secondaryRecords[0]);
                     youtubePlaylistSelect.value = "0";
                     message(
@@ -7373,6 +7712,15 @@ youtubePlaylistSelect.addEventListener(
 
         activeSecondaryPlaylist.index =
             index;
+
+        /*
+         * Manual selection also starts the Secondary Playlist sequence.
+         * Without this flag, the audio-ended handler does not advance
+         * after a manually selected secondary song finishes.
+         */
+        if (activeSecondaryPlaylist.kind === "csv") {
+            activeSecondaryPlaylist.started = true;
+        }
 
         /*
          * A CSV secondary playlist contains ordinary normalized records.
@@ -7583,7 +7931,7 @@ function stopAction() {
    PLAY NEXT LOADED RECORD
    ========================================================= */
 
-async function playNextLoadedRecord() {
+async function playNextLoadedRecord(usePrimaryIndex = false) {
 
     const sourceType =
         state.sourceType;
@@ -7609,7 +7957,7 @@ async function playNextLoadedRecord() {
         );
 
     const currentIndex =
-        urlIndex >= 0
+        !usePrimaryIndex && urlIndex >= 0
             ? urlIndex
             : state.index >= 0 &&
               state.index < records.length
@@ -8360,8 +8708,17 @@ audio.addEventListener(
                 activeSecondaryPlaylist?.kind === "csv" &&
                 activeSecondaryPlaylist.started
             ) {
-                await advanceSecondaryCSVPlaylist();
-                return;
+                const advancedSecondary =
+                    await advanceSecondaryCSVPlaylist();
+
+                /*
+                 * Continue with the next Secondary item when one exists.
+                 * When the Secondary CSV is exhausted, fall through to the
+                 * normal Primary Playlist advancement below.
+                 */
+                if (advancedSecondary) {
+                    return;
+                }
             }
 
             /*
@@ -9229,6 +9586,41 @@ async function initialize() {
             urlFileName.value =
                 urlSource;
 
+            /*
+             * A direct YouTube URL is represented as a one-item primary
+             * series so the existing PLAY/CANCEL dialog can use the normal
+             * playback dispatcher. Playback still requires the user's
+             * explicit click; initialization never starts it automatically.
+             */
+            if (isYouTube(urlSource)) {
+
+                const sourceRecord = {
+                    author: "YouTube",
+                    title: "YouTube video",
+                    urlFileName: urlSource,
+                    urlLyric: ""
+                };
+
+                state.series = [sourceRecord];
+                state.index = 0;
+                state.currentUrl = urlSource;
+                state.previousUrl = urlSource;
+                state.sourceType = "youtube";
+                state.playing = false;
+                state.paused = false;
+                state.awaitingUserPlay = true;
+
+                fillRecordFields(sourceRecord);
+                showRecord(sourceRecord);
+                updateSourceType(sourceRecord);
+                updateStationList();
+
+                showAutoplayPrompt();
+                updateDebug();
+
+                return;
+            }
+
             message(
                 `Click the Play button for the selected URL source: ${urlSource}`
             );
@@ -9385,5 +9777,25 @@ function toggleShifts() {
 }
 </script>
 
+<!--
+The Lady App
+Copyright (C) 2026 Peregrino Aleman Armas
 
+Licensed under the GNU General Public License v3.0.
+
+The complete licence is available in the COPYING file.
+Additional author attribution information is provided
+in ATTRIBUTION.txt.
+
+The scope of the licence, including excluded individual
+images and icons and the two specified image exceptions,
+is described in README.txt.
+
+SPDX-License-Identifier: GPL-3.0-only
+-->
+<footer>
+    <p>
+        <b>The Lady App © 2026 —
+        Author: Peregrino Aleman Armas:</b>  <a href="htm/licence.html" target="_blank">Licence & Copyright</a></p>
+</footer>
 </body></html>
