@@ -160,6 +160,30 @@ test("loading a primary CSV prepares its nested CSV even with autoplay disabled"
     assert.deepEqual(played, ["one.mp3"]);
 });
 
+test("LOAD opens relative and remote CSVs as primary playlists", async () => {
+    const { context } = createPlayer();
+    const loads = [];
+    context.urlFileName = { value: "" };
+    context.isHTTP = value => /^https?:\/\//.test(value);
+    context.isStream = () => false;
+    context.loadCSV = async (...args) => loads.push(args);
+    context.autoplayCheckbox.checked = true;
+    vm.runInContext(
+        section("async function loadAction()", "/* =========================================================\n   CHOOSE LOCAL FILE"),
+        context
+    );
+
+    context.urlFileName.value = "csv/40s50s.csv";
+    await context.loadAction();
+    context.urlFileName.value = "https://example.com/playlist.csv";
+    await context.loadAction();
+
+    assert.deepEqual(loads, [
+        ["csv/40s50s.csv", true],
+        ["https://example.com/playlist.csv", true]
+    ]);
+});
+
 test("secondary YouTube records cannot replace their owning CSV playlist", async () => {
     const { context } = createPlayer();
     context.activeSecondaryPlaylist = {

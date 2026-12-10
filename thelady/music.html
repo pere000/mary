@@ -2254,11 +2254,7 @@ function youtubePlaylistInfo(value) {
             return null;
         }
 
-        /*
-         * RD... identifiers are YouTube-generated Radio/Mix queues.
-         * Keep them as playlist sources and hand them directly to the
-         * YouTube player. The app must not enumerate or advance these queues.
-         */
+        /* RD... identifiers are YouTube-generated Radio/Mix queues. */
         const isRadio = /^RD/i.test(list);
 
         const requestedIndex =
@@ -3274,45 +3270,62 @@ async function loadYouTubeSource(
     const loadGeneration =
         ++youtubePlaylistLoadGeneration;
 
-    /*
-     * YouTube Radio/Mix (RD...) queues belong entirely to YouTube.
-     * Do not query the Data API, enumerate getPlaylist(), or construct an
-     * application-managed Secondary Playlist for these dynamic queues.
-     */
     if (playlistInfo?.isRadio) {
 
-        updateYouTubePlaylist([], 0);
+        const previousPlaylist = youtubePlayer.getPlaylist?.() || [];
+        const previousSignature = previousPlaylist.join("|");
+        const previousListId = activeSecondaryPlaylist?.list;
 
-        const radioOption =
-            document.createElement("option");
-
-        radioOption.textContent =
-            "YouTube Radio — managed by YouTube";
-
-        youtubePlaylistSelect.replaceChildren(radioOption);
+        activeSecondaryPlaylist = null;
+        stopSecondaryNoAudioTimer();
+        youtubePlaylistSelect.replaceChildren();
         youtubePlaylistSelect.disabled = true;
+        const loadingOption = document.createElement("option");
+        loadingOption.textContent = "Loading YouTube Mix...";
+        youtubePlaylistSelect.append(loadingOption);
 
-        try {
-            youtubePlayer.stopVideo();
+        // Cue first: loading the Mix at index zero can play the wrong song.
+        youtubePlayer.cuePlaylist({ list: playlistInfo.list, index: 0 });
+
+        for (let attempt = 0; attempt < 100; attempt++) {
+            await new Promise(resolve => setTimeout(resolve, 100));
+
+            if (loadGeneration !== youtubePlaylistLoadGeneration) {
+                return;
+            }
+
+            const ids = youtubePlayer.getPlaylist?.() || [];
+            const playerIndex = youtubePlayer.getPlaylistIndex();
+            const reportedVideoId = youtubePlayer.getVideoData?.()?.video_id;
+            if (
+                !ids.length ||
+                playerIndex < 0 ||
+                ids[playerIndex] !== reportedVideoId ||
+                (previousListId !== playlistInfo.list &&
+                    previousPlaylist.length &&
+                    ids.join("|") === previousSignature)
+            ) {
+                continue;
+            }
+
+            // Mixes can omit the linked video. Keep the requested song first
+            // in that case, followed by the player-reported snapshot.
+            const songs = ids.includes(videoId) ? ids : [videoId, ...ids];
+            const index = songs.indexOf(videoId);
+            youtubePlayer[shouldPlay ? "loadPlaylist" : "cuePlaylist"]({
+                playlist: songs,
+                index
+            });
+            updateYouTubePlaylist(songs, index, true, playlistInfo.list);
+            activeSecondaryPlaylist.apiIds = songs;
+            return;
         }
-        catch (error) {
-            /* The player may not yet have a stoppable video. */
-        }
 
-        const radioArgs = {
-            list: playlistInfo.list,
-            index: playlistInfo.index
-        };
-
-        youtubePlayer[shouldPlay ? "loadPlaylist" : "cuePlaylist"](
-            radioArgs
-        );
-
-        console.log(
-            "askTace debug: handing YouTube Radio queue to YouTube player.",
-            radioArgs
-        );
-
+        updateYouTubePlaylist([], 0);
+        youtubePlaylistSelect.options[0].textContent =
+            "YouTube Mix could not be loaded";
+        youtubePlayer[shouldPlay ? "loadVideoById" : "cueVideoById"](videoId);
+        message("YouTube did not provide the Mix list; only the requested song is available.", "error");
         return;
     }
 
@@ -3719,23 +3732,6 @@ async function loadYouTubeRecordV4(
                                                         handlingYouTubeEnd = false;
                                                         updateDebug();
                                                     });
-
-                                            }
-                                            else if (
-                                                youtubePlaylistInfo(state.currentUrl)?.isRadio
-                                            ) {
-
-                                                // YouTube owns Radio/Mix queue progression.
-                                                // Never restart the seed video or advance it
-                                                // through the app's Secondary Playlist logic.
-                                                state.playing = false;
-                                                state.paused = false;
-                                                youtubeNoAudioSince = Date.now();
-                                                handlingYouTubeEnd = false;
-
-                                                console.log(
-                                                    "askTace debug: YouTube Radio item ended; leaving queue progression to YouTube."
-                                                );
 
                                             }
                                             else if (repeatCheckbox.checked) {
@@ -6496,10 +6492,9 @@ async function loadAction() {
         }
 
 
-        /* REMOTE CSV */
+        /* CSV */
 
         if (
-            isHTTP(value) &&
             isCSV(value)
         ) {
 
@@ -8040,6 +8035,18 @@ async function saveAction() {
 
     try {
 
+        const saveSong = saveSongCheckbox.checked;
+        const currentRecord = saveSong ? {
+            author: csvSafeField(author.value),
+            title: csvSafeField(title.value),
+            urlFileName: csvSafeField(
+                isYouTube(urlFileName.value)
+                    ? normalizeYouTubeUrl(urlFileName.value)
+                    : urlFileName.value
+            ),
+            urlLyric: csvSafeField(urlLyric.value)
+        } : null;
+
         /*
          * SAVE is allowed to be clicked immediately after the page opens.
          * Never access IndexedDB through the global `db` variable directly.
@@ -8047,7 +8054,7 @@ async function saveAction() {
         await ensureDB();
 
         if (
-            saveSongCheckbox.checked
+            saveSong
         ) {
 
             /*
@@ -8056,41 +8063,6 @@ async function saveAction() {
              * refer to a resolved audio/video item rather than the CSV
              * item displayed to the user.
              */
-            const currentRecord = {
-
-                author:
-                    csvSafeField(
-                        author.value
-                    ),
-
-                title:
-                    csvSafeField(
-                        title.value
-                    ),
-
-                urlFileName:
-                    csvSafeField(
-                        urlFileName.value
-                    ),
-
-                urlLyric:
-                    csvSafeField(
-                        urlLyric.value
-                    )
-            };
-
-            author.value =
-                currentRecord.author;
-
-            title.value =
-                currentRecord.title;
-
-            urlFileName.value =
-                currentRecord.urlFileName;
-
-            urlLyric.value =
-                currentRecord.urlLyric;
-
             validate(
                 currentRecord
             );
@@ -8267,19 +8239,13 @@ async function exportCSVAction() {
 
     try {
 
-        const secondaryRecords =
-            getSecondaryPlaylistRecords();
         const records =
-            secondaryRecords.length
-                ? secondaryRecords
-                : await getRecords();
+            await getRecords();
 
         if (!records.length) {
 
             message(
-                secondaryRecords.length
-                    ? "Secondary playlist is empty."
-                    : "DB is empty."
+                "DB is empty."
             );
 
             return;
