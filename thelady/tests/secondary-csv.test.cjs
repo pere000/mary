@@ -123,6 +123,52 @@ test("nested CSV plays all native rows before advancing the primary playlist", a
     assert.equal(context.state.index, 1);
 });
 
+test("chained tribute CSVs retain the newly loaded playlist", async () => {
+    const { context, played, select } = createPlayer();
+    const gold = readFileSync(join(__dirname, "../csv/t2Gold.csv"), "utf8");
+    const juno = readFileSync(join(__dirname, "../csv/t3Juno.csv"), "utf8");
+    const primaryConnector = {
+        author: "Cycling", title: "Gold Beach Heroes", urlFileName: "csv/t2Gold.csv"
+    };
+    context.state.series = [primaryConnector, { author: "A", title: "Next", urlFileName: "next.mp3" }];
+    context.state.index = 0;
+    context.fetchPlaylist = async url => ({
+        ok: true,
+        text: async () => {
+            const contents = { "csv/t2Gold.csv": gold, "csv/t3Juno.csv": juno };
+            assert.ok(contents[url], `Unexpected playlist: ${url}`);
+            return contents[url];
+        }
+    });
+    context.isYouTube = value => value.startsWith("https://www.youtube.com/");
+    context.normalizeYouTubeUrl = value => value;
+    context.showYouTubeAudioControls = () => {};
+    context.playYouTubeRecord = async record => {
+        context.state.currentUrl = record.urlFileName;
+        played.push(record.urlFileName);
+    };
+    context.handlingYouTubeEnd = true;
+    const start = player.indexOf('if (\n                                                activeSecondaryPlaylist?.kind === "csv"');
+    const end = player.indexOf("else if (", start);
+    assert.ok(start >= 0 && end > start);
+    const branch = player.slice(start, end).replace(
+        "advanceSecondaryCSVPlaylist()",
+        "return advanceSecondaryCSVPlaylist()"
+    );
+    const onEnded = vm.runInContext(`(function () { ${branch} })`, context);
+
+    await context.playRecord(primaryConnector);
+    for (let i = 0; i < 4; i++) await onEnded();
+
+    assert.equal(context.activeSecondaryPlaylist.list, "csv/t3Juno.csv");
+    assert.equal(context.activeSecondaryPlaylist.index, 0);
+    assert.match(select.options[0].textContent, /Juno Beach Heroes/);
+    assert.equal(played.length, 5);
+    await onEnded();
+    assert.equal(context.activeSecondaryPlaylist.index, 1);
+    assert.equal(played.length, 6);
+});
+
 test("selecting a primary CSV starts its first secondary row", async () => {
     const { context, listeners, played, select } = createPlayer();
     await listeners["station-change"]();
