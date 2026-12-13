@@ -282,6 +282,25 @@ audio {
     background:#fff;
 }
 
+#youtubePlaylistSelect.is-playing,
+#stationSelect.is-playing {
+    background:#fff5b8;
+    color:#20242a;
+    font-weight:bold;
+}
+
+#youtubePlaylistSelect.is-playing option,
+#stationSelect.is-playing option {
+    background:#fff;
+    font-weight:normal;
+}
+
+#youtubePlaylistSelect.is-playing option:checked,
+#stationSelect.is-playing option:checked {
+    background:#fff5b8;
+    font-weight:bold;
+}
+
 #nowPlaying {
     border:1px solid #d9dee5;
     border-radius:9px;
@@ -1711,7 +1730,25 @@ function setInitializedMessage() {
    DEBUG
    ========================================================= */
 
+function updatePlaylistHighlight() {
+
+    const secondaryPlaying = Boolean(
+        state.playing &&
+        activeSecondaryPlaylist &&
+        !youtubePlaylistSelect.disabled &&
+        (activeSecondaryPlaylist.kind !== "csv" || activeSecondaryPlaylist.started)
+    );
+
+    stationSelect.classList.toggle(
+        "is-playing",
+        Boolean(state.playing && !secondaryPlaying && !stationSelect.disabled)
+    );
+    youtubePlaylistSelect.classList.toggle("is-playing", secondaryPlaying);
+}
+
 function updateDebug() {
+
+    updatePlaylistHighlight();
 
     debug.textContent =
 `protocol:       ${location.protocol}
@@ -3697,6 +3734,14 @@ async function loadYouTubeRecordV4(
                                         }
                                         else if (
                                             event.data ===
+                                            YT.PlayerState.PAUSED
+                                        ) {
+
+                                            state.playing = false;
+                                            state.paused = true;
+                                        }
+                                        else if (
+                                            event.data ===
                                             YT.PlayerState.ENDED
                                         ) {
 
@@ -3709,6 +3754,7 @@ async function loadYouTubeRecordV4(
                                                 return;
                                             }
 
+                                            state.playing = false;
                                             handlingYouTubeEnd =
                                                 true;
 

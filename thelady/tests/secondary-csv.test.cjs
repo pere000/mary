@@ -105,6 +105,55 @@ function createPlayer() {
     return { context, listeners, played, select };
 }
 
+test("only the playing playlist is highlighted", () => {
+    function select() {
+        return {
+            disabled: false,
+            highlighted: false,
+            classList: {
+                toggle(name, enabled) {
+                    assert.equal(name, "is-playing");
+                    this.owner.highlighted = enabled;
+                }
+            }
+        };
+    }
+
+    const primary = select();
+    const secondary = select();
+    primary.classList.owner = primary;
+    secondary.classList.owner = secondary;
+    const context = {
+        state: { playing: true },
+        activeSecondaryPlaylist: null,
+        stationSelect: primary,
+        youtubePlaylistSelect: secondary
+    };
+    vm.createContext(context);
+    vm.runInContext(section("function updatePlaylistHighlight()", "function updateDebug()"), context);
+
+    function check(primaryExpected, secondaryExpected) {
+        context.updatePlaylistHighlight();
+        assert.equal(primary.highlighted, primaryExpected);
+        assert.equal(secondary.highlighted, secondaryExpected);
+    }
+
+    check(true, false);
+    context.activeSecondaryPlaylist = { kind: "csv", started: false };
+    check(true, false);
+    context.activeSecondaryPlaylist.started = true;
+    check(false, true);
+    context.activeSecondaryPlaylist = { kind: "youtube" };
+    check(false, true);
+    context.state.playing = false;
+    check(false, false);
+    context.state.playing = true;
+    secondary.disabled = true;
+    check(true, false);
+    primary.disabled = true;
+    check(false, false);
+});
+
 test("nested CSV plays all native rows before advancing the primary playlist", async () => {
     const { context, listeners, played, select } = createPlayer();
     await context.playRecord(context.state.series[0]);
