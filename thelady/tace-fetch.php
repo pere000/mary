@@ -5,7 +5,7 @@
  * Used only by the browser when proseTest.html is served from
  * localhost / 127.0.0.1 / ::1.
  *
- * It retrieves public HTTP(S) CSV/M3U/M3U8 resources server-side so that
+ * It retrieves public HTTP(S) playlist resources server-side so that
  * the browser's CORS policy does not prevent a local desktop installation
  * from loading a remote playlist.
  */
@@ -58,10 +58,10 @@ if (!in_array($scheme, ['http', 'https'], true) || $host === '') {
  * This proxy is intended for playlist text, not arbitrary resources.
  */
 $path = strtolower($parts['path'] ?? '');
-if (!preg_match('/\.(csv|m3u|m3u8)$/i', $path)) {
+if (!preg_match('/\.(csv|m3u|m3u8|pls|xspf)$/i', $path)) {
     http_response_code(400);
     header('Content-Type: text/plain; charset=utf-8');
-    exit("Only CSV, M3U and M3U8 resources may be proxied.");
+    exit("Only CSV, M3U, M3U8, PLS and XSPF resources may be proxied.");
 }
 
 /*

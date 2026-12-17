@@ -62,7 +62,7 @@ function createPlayer() {
         cacheBustedURL: value => value,
         serverURL: value => value,
         isCSV: value => value.endsWith(".csv"),
-        isM3U: () => false,
+        isRadioPlaylist: () => false,
         isStream: () => false,
         isYouTube: value => value.startsWith("https://youtube.example/"),
         normalizeYouTubeUrl: () => "https://youtube.example/video",
@@ -255,6 +255,42 @@ test("loading a primary CSV prepares its nested CSV even with autoplay disabled"
     assert.deepEqual(played, ["one.mp3"]);
 });
 
+test("explicit PLAY attempts HTTP playlist entries while automatic loading still prompts", async () => {
+    for (const kind of ["CSV", "M3U"]) {
+        for (const userInitiated of [false, true]) {
+            const { context } = createPlayer();
+            const calls = [];
+            context.fetchPlaylist = async () => ({
+                ok: true,
+                text: async () => "Author|Title|urlFileName|urlLyric\nA|Radio|http://radio.example/live|"
+            });
+            context.parseRadioPlaylist = () => [{ author: "A", title: "Radio", urlFileName: "http://radio.example/live" }];
+            context.radioPlaylistFormat = () => "M3U";
+            context.isHTTP = value => /^https?:/.test(value);
+            context.isBlockedRemoteHTTP = () => true;
+            context.getHashRowIndex = () => null;
+            context.primaryRecovery = null;
+            context.showAutoplayPrompt = () => calls.push("prompt");
+            context.playRecord = async (record, explicit) => {
+                calls.push([record.urlFileName, explicit]);
+                context.state.playing = true;
+            };
+            const start = kind === "CSV" ? "async function loadCSV(\n" : "async function loadRadioPlaylist(\n";
+            const end = kind === "CSV"
+                ? "/* =========================================================\n   DIRECT YOUTUBE RECORD"
+                : "/* =========================================================\n   NOW PLAYING";
+            vm.runInContext(section(start, end), context);
+            await context[kind === "CSV" ? "loadCSV" : "loadRadioPlaylist"]("playlist", true, true, userInitiated);
+            if (userInitiated) {
+                assert.deepEqual(calls, [["http://radio.example/live", true]]);
+            }
+            else {
+                assert.ok(calls.length > 0 && calls.every(call => call === "prompt"));
+            }
+        }
+    }
+});
+
 test("LOAD opens relative and remote CSVs as primary playlists", async () => {
     const { context } = createPlayer();
     const loads = [];
@@ -277,6 +313,36 @@ test("LOAD opens relative and remote CSVs as primary playlists", async () => {
         ["csv/40s50s.csv", true],
         ["https://example.com/playlist.csv", true]
     ]);
+});
+
+test("LOAD opens relative and remote PLS and XSPF playlists", async () => {
+    const { context } = createPlayer();
+    const loads = [];
+    context.urlFileName = { value: "" };
+    context.isHTTP = value => /^https?:\/\//.test(value);
+    context.isRadioPlaylist = value => /\.(?:pls|xspf)(?:[?#]|$)/i.test(value);
+    context.loadRadioPlaylist = async (...args) => loads.push(args);
+    vm.runInContext(
+        section("async function loadAction()", "/* =========================================================\n   CHOOSE LOCAL FILE"),
+        context
+    );
+    context.urlFileName.value = "radio/station.pls";
+    await context.loadAction();
+    context.urlFileName.value = "https://example.com/station.xspf?id=1";
+    await context.loadAction();
+    assert.deepEqual(loads, [
+        ["radio/station.pls", true],
+        ["https://example.com/station.xspf?id=1", true]
+    ]);
+});
+
+test("a nested PLS keeps the explicit playback request", async () => {
+    const { context } = createPlayer();
+    const loads = [];
+    context.isRadioPlaylist = value => value.endsWith(".pls");
+    context.loadRadioPlaylist = async (...args) => loads.push(args);
+    await context.playRecord({ author: "A", title: "Radio", urlFileName: "station.pls" }, true);
+    assert.deepEqual(loads, [["station.pls", true, true, true]]);
 });
 
 test("secondary YouTube records cannot replace their owning CSV playlist", async () => {

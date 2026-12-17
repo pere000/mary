@@ -986,7 +986,7 @@ const PLAYLIST_CACHE_VERSION = "1";
 function cacheBustedURL(value) {
     try {
         const url = new URL(value, document.baseURI);
-        if (isCSV(url.href) || isM3U(url.href)) {
+        if (isCSV(url.href) || isRadioPlaylist(url.href)) {
             url.searchParams.set("v", PLAYLIST_CACHE_VERSION);
         }
         return url.href;
@@ -2187,18 +2187,16 @@ function isCSV(value) {
 }
 
 
-function isM3U(value) {
+function radioPlaylistFormat(value) {
+    const path = value.split("?")[0].split("#")[0].toLowerCase();
+    if (path.endsWith(".m3u") || path.endsWith(".m3u8")) return "M3U";
+    if (path.endsWith(".pls")) return "PLS";
+    if (path.endsWith(".xspf")) return "XSPF";
+    return null;
+}
 
-    const path =
-        value
-            .split("?")[0]
-            .split("#")[0]
-            .toLowerCase();
-
-    return (
-        path.endsWith(".m3u") ||
-        path.endsWith(".m3u8")
-    );
+function isRadioPlaylist(value) {
+    return radioPlaylistFormat(value) !== null;
 }
 
 
@@ -4231,7 +4229,7 @@ function isStream(value) {
         isHTTP(value) &&
         !isYouTube(value) &&
         !isCSV(value) &&
-        !isM3U(value) &&
+        !isRadioPlaylist(value) &&
         !isAudio(value)
     );
 }
@@ -4339,23 +4337,135 @@ function parseM3U(text) {
     return records;
 }
 
+function parsePLS(text) {
+    const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/);
+    if (!lines.some(line => /^\s*\[playlist\]\s*$/i.test(line))) {
+        throw new Error("Invalid PLS playlist: missing [playlist] header.");
+    }
+
+    const entries = new Map();
+    for (const line of lines) {
+        const match = /^\s*(file|title)(\d+)\s*=\s*(.*?)\s*$/i.exec(line);
+        if (!match) continue;
+
+        const index = Number(match[2]);
+        if (!Number.isSafeInteger(index) || index < 1) {
+            throw new Error(`Invalid PLS entry number: ${match[2]}`);
+        }
+        const entry = entries.get(index) || {};
+        const field = match[1].toLowerCase();
+        if (field in entry) {
+            throw new Error(`Duplicate PLS ${match[1]}${match[2]}.`);
+        }
+        entry[field] = match[3];
+        entries.set(index, entry);
+    }
+
+    const records = [];
+    for (const [index, entry] of [...entries].sort((a, b) => a[0] - b[0])) {
+        if (!("file" in entry)) continue;
+        if (!entry.file) throw new Error(`PLS File${index} is empty.`);
+        const record = {
+            author: "Radio",
+            title: csvSafeField(entry.title || entry.file),
+            urlFileName: entry.file,
+            urlLyric: ""
+        };
+        validate(record);
+        records.push(record);
+    }
+    if (!records.length) throw new Error("PLS playlist contains no streams.");
+    return records;
+}
+
+function parseXSPF(text, playlistUrl) {
+    const xml = new DOMParser().parseFromString(text, "application/xml");
+    const root = xml.documentElement;
+    if (
+        xml.doctype ||
+        xml.getElementsByTagName("parsererror").length ||
+        root.localName !== "playlist" ||
+        (root.namespaceURI && root.namespaceURI !== "http://xspf.org/ns/0/")
+    ) {
+        throw new Error("Invalid XSPF playlist.");
+    }
+
+    const child = (parent, name) => Array.from(parent.children)
+        .find(node => node.localName === name && node.namespaceURI === root.namespaceURI);
+    const trackList = child(root, "trackList");
+    if (!trackList) throw new Error("XSPF playlist has no track list.");
+
+    const records = [];
+    for (const track of Array.from(trackList.children)) {
+        if (track.localName !== "track" || track.namespaceURI !== root.namespaceURI) continue;
+        const location = Array.from(track.children).find(node =>
+            node.localName === "location" &&
+            node.namespaceURI === root.namespaceURI &&
+            node.textContent.trim()
+        );
+        if (!location) throw new Error("XSPF track has no playable location.");
+
+        let base = playlistUrl || null;
+        for (const node of [root, trackList, track, location]) {
+            const xmlBase = node.getAttributeNS("http://www.w3.org/XML/1998/namespace", "base");
+            if (xmlBase) {
+                try {
+                    base = base ? new URL(xmlBase, base).href : new URL(xmlBase).href;
+                }
+                catch (error) {
+                    throw new Error(`Invalid XSPF base URL: ${xmlBase}`);
+                }
+            }
+        }
+        let url = location.textContent.trim();
+        if (base) {
+            try {
+                url = new URL(url, base).href;
+            }
+            catch (error) {
+                throw new Error(`Invalid XSPF location: ${url}`);
+            }
+        }
+        const record = {
+            author: csvSafeField(child(track, "creator")?.textContent.trim() || "Radio"),
+            title: csvSafeField(child(track, "title")?.textContent.trim() || url),
+            urlFileName: url,
+            urlLyric: ""
+        };
+        validate(record);
+        records.push(record);
+    }
+    if (!records.length) throw new Error("XSPF playlist contains no streams.");
+    return records;
+}
+
+function parseRadioPlaylist(text, source, playlistUrl = null) {
+    const format = radioPlaylistFormat(source);
+    if (format === "M3U") return parseM3U(text);
+    if (format === "PLS") return parsePLS(text);
+    if (format === "XSPF") return parseXSPF(text, playlistUrl);
+    throw new Error("Unsupported playlist format.");
+}
+
 
 /* =========================================================
-   LOAD M3U
+   LOAD RADIO PLAYLIST
    ========================================================= */
 
-async function loadM3U(
+async function loadRadioPlaylist(
     url,
     shouldPlay = false,
-    prepareAudio = true
+    prepareAudio = true,
+    userInitiated = false
 ) {
 
+    const format = radioPlaylistFormat(url);
     const response = await fetchPlaylist(url);
 
     if (!response.ok) {
 
         throw new Error(
-            `M3U HTTP error ${response.status}`
+            `${format} HTTP error ${response.status}`
         );
     }
 
@@ -4363,12 +4473,10 @@ async function loadM3U(
         await response.text();
 
     const parsedRecords =
-        parseM3U(text);
+        parseRadioPlaylist(text, url, url);
 
     /*
-        M3U entries may be relative URLs.
-        Resolve them relative to the M3U file itself,
-        not relative to music2.html.
+        Resolve relative playlist entries against the playlist URL.
     */
     const records =
         parsedRecords.map(record => {
@@ -4391,7 +4499,7 @@ async function loadM3U(
             catch (error) {
 
                 throw new Error(
-                    `Invalid M3U entry: ${entryURL}`
+                    `Invalid ${format} entry: ${entryURL}`
                 );
             }
 
@@ -4462,11 +4570,10 @@ async function loadM3U(
     if (shouldPlay) {
 
         /*
-         * HTTP playlist entries are not sent through the informational
-         * HTTP guard here.  Loading a playlist is allowed; playback of its
-         * selected HTTP entry waits for the dedicated real-user PLAY prompt.
+         * Automatic playback of an HTTP entry waits for a real-user PLAY.
+         * An explicit PLAY request can attempt the entry immediately.
          */
-        if (!isCSV(selectedRecord.urlFileName) && isBlockedRemoteHTTP(selectedRecord.urlFileName)) {
+        if (!userInitiated && !isCSV(selectedRecord.urlFileName) && isBlockedRemoteHTTP(selectedRecord.urlFileName)) {
             state.playing = false;
             state.paused = false;
             stopPrimaryNoAudioTimer();
@@ -4477,7 +4584,7 @@ async function loadM3U(
             try {
                 await playRecord(
                     selectedRecord,
-                    false,
+                    userInitiated,
                     true
                 );
             }
@@ -4519,8 +4626,8 @@ async function loadM3U(
 
     message(
         state.playing
-            ? `M3U playlist loaded: ${records.length} item${records.length === 1 ? "" : "s"}. Playing.`
-            : `M3U playlist loaded: ${records.length} item${records.length === 1 ? "" : "s"}. Please, CLICK PLAY.`,
+            ? `${format} playlist loaded: ${records.length} item${records.length === 1 ? "" : "s"}. Playing.`
+            : `${format} playlist loaded: ${records.length} item${records.length === 1 ? "" : "s"}. Please, CLICK PLAY.`,
         state.playing ? "success" : "info"
     );
 
@@ -5814,7 +5921,7 @@ async function playRecord(record, userInitiated = false, playNestedCSV = userIni
         !userInitiated &&
         !isYouTube(record.urlFileName) &&
         !isCSV(record.urlFileName) &&
-        !isM3U(record.urlFileName)
+        !isRadioPlaylist(record.urlFileName)
     ) {
         const guardDecision =
             guardRemoteRequest(
@@ -5914,18 +6021,19 @@ async function playRecord(record, userInitiated = false, playNestedCSV = userIni
     }
 
     if (
-        isM3U(record.urlFileName)
+        isRadioPlaylist(record.urlFileName)
     ) {
 
         /*
-         * A nested M3U becomes the active series.
-         * loadM3U() selects and plays its first record.
+         * A nested radio playlist becomes the active series.
          */
-        await loadM3U(
+        await loadRadioPlaylist(
             serverURL(
                 record.urlFileName
             ),
-            true
+            true,
+            true,
+            userInitiated
         );
 
         return;
@@ -6027,8 +6135,8 @@ async function playRecord(record, userInitiated = false, playNestedCSV = userIni
 
 /*
  * Cross-origin playlist retrieval.
- * Url/file remains the actual CSV/M3U/audio/YouTube target.
- * Only CSV/M3U text retrieval is proxied on localhost.
+ * Url/file remains the actual playlist/audio/YouTube target.
+ * Only playlist text retrieval is proxied on localhost.
  */
 function isLocalServer() {
   return location.hostname === "localhost" ||
@@ -6115,7 +6223,8 @@ async function fetchPlaylist(url) {
 async function loadCSV(
     url,
     shouldPlay = false,
-    prepareAudio = true
+    prepareAudio = true,
+    userInitiated = false
 ) {
 
     const response = await fetchPlaylist(url);
@@ -6259,11 +6368,10 @@ async function loadCSV(
     if (shouldPlay) {
 
         /*
-         * HTTP playlist entries are not sent through the informational
-         * HTTP guard here.  Loading a playlist is allowed; playback of its
-         * selected HTTP entry waits for the dedicated real-user PLAY prompt.
+         * Automatic playback of an HTTP entry waits for a real-user PLAY.
+         * An explicit PLAY request can attempt the entry immediately.
          */
-        if (!isCSV(selectedRecord.urlFileName) && isBlockedRemoteHTTP(selectedRecord.urlFileName)) {
+        if (!userInitiated && !isCSV(selectedRecord.urlFileName) && isBlockedRemoteHTTP(selectedRecord.urlFileName)) {
             state.playing = false;
             state.paused = false;
             stopPrimaryNoAudioTimer();
@@ -6274,7 +6382,7 @@ async function loadCSV(
             try {
                 await playRecord(
                     selectedRecord,
-                    false,
+                    userInitiated,
                     true
                 );
             }
@@ -6457,15 +6565,14 @@ async function loadAction() {
         }
 
 
-        /* REMOTE M3U / M3U8 */
+        /* RADIO PLAYLIST */
 
         if (
-            isHTTP(value) &&
-            isM3U(value)
+            isRadioPlaylist(value)
         ) {
 
-            await loadM3U(
-                value,
+            await loadRadioPlaylist(
+                serverURL(value),
                 autoplayCheckbox.checked
             );
 
@@ -6644,7 +6751,7 @@ function chooseLocalFile() {
                 "file";
 
             input.accept =
-                ".csv,.m3u,.m3u8,.mp3,.wav,.ogg,.oga,.m4a,.aac,.flac,.webm,audio/*";
+                ".csv,.m3u,.m3u8,.pls,.xspf,.mp3,.wav,.ogg,.oga,.m4a,.aac,.flac,.webm,audio/*";
 
             input.onchange =
                 async function() {
@@ -6666,15 +6773,20 @@ function chooseLocalFile() {
                         const fileName =
                             file.name.toLowerCase();
 
-                        if (
-                            fileName.endsWith(".m3u") ||
-                            fileName.endsWith(".m3u8")
-                        ) {
+                        if (isRadioPlaylist(fileName)) {
 
+                            const format = radioPlaylistFormat(fileName);
                             const records =
-                                parseM3U(
-                                    await file.text()
+                                parseRadioPlaylist(
+                                    await file.text(),
+                                    fileName
                                 );
+
+                            if (format !== "M3U" && records.some(record => !isHTTP(record.urlFileName))) {
+                                throw new Error(
+                                    "Local PLS and XSPF files must contain absolute HTTP or HTTPS stream URLs."
+                                );
+                            }
 
                             state.sourceType =
                                 "csv";
@@ -6707,8 +6819,8 @@ function chooseLocalFile() {
 
                             message(
                                 autoplayCheckbox.checked
-                                    ? `M3U loaded: ${records.length} stations and playing.`
-                                    : `M3U loaded: ${records.length} stations. Press PLAY to start.`,
+                                    ? `${format} loaded: ${records.length} stations and playing.`
+                                    : `${format} loaded: ${records.length} stations. Press PLAY to start.`,
                                 "success"
                             );
 
@@ -6928,423 +7040,115 @@ function chooseLocalFile() {
 async function playAction() {
 
     ++primaryMediaGeneration;
+    ++playAttemptGeneration;
     resetPrimaryRecovery();
-
-    /* Explicit user PLAY for the currently selected HTTP playlist item. */
-    if (
-        state.awaitingUserPlay &&
-        state.index !== null &&
-        state.series[state.index]
-    ) {
-        await playFromAutoplayPrompt();
-        return;
-    }
-
-    state.awaitingUserPlay = false;
-
-    pauseCheckbox.checked = false;
 
     try {
 
         const userValue =
             urlFileName.value.trim();
 
-
-        /* NOT PLAYING */
-
-        if (!state.playing) {
-
-            if (
-                state.paused &&
-                state.index !== null &&
-                userValue ===
-                    state.currentUrl
-            ) {
-
-                if (
-                    isYouTube(userValue)
-                ) {
-
-                    youtubePlayer.playVideo();
-
-                }
-                else {
-
-                    await audio.play();
-                }
-
-                state.playing =
-                    true;
-
-                state.paused =
-                    false;
-
-                pauseCheckbox.checked =
-                    false;
-
-                message(
-                    "Playback resumed.",
-                    "success"
-                );
-
-                return;
-            }
-
-
-            /* EMPTY FIELD */
-
-            if (!userValue) {
-
-                if (
-                    state.index !== null &&
-                    state.series[
-                        state.index
-                    ]
-                ) {
-
-                    await playRecord(
-                        state.series[
-                            state.index
-                        ],
-                        true
-                    );
-
-                    message(
-                        "Playing the loaded item.",
-                        "success"
-                    );
-
-                    return;
-                }
-
-                const records =
-                    await getRecords();
-
-                if (!records.length) {
-
-                    message(
-                        "DB empty, you need to load a CSV from your local desktop or remotely, or some sound file/radio stream."
-                    );
-
-                    return;
-                }
-
-                state.series =
-                    records;
-
-                state.index =
-                    0;
-
-                state.sourceType =
-                    isStream(
-                        records[0].urlFileName
-                    )
-                        ? "stream"
-                        : "db";
-
-                state.currentUrl =
-                    "";
-
-                await playRecord(
-                    records[0],
-                    true
-                );
-
-                return;
-            }
-
-            const loadedRecordIndex =
-                state.series.findIndex(
-                    record =>
-                        record.urlFileName === userValue
-                );
-
-            if (
-                state.series.length > 1 &&
-                loadedRecordIndex >= 0
-            ) {
-
-                state.index =
-                    loadedRecordIndex;
-
-                await playRecord(
-                    state.series[state.index],
-                    true
-                );
-
-                message(
-                    `Playing item ${state.index + 1} of ${state.series.length}.`,
-                    "success"
-                );
-
-                return;
-            }
-
-
-            /* LOADED M3U / M3U8 */
-
-            if (
-                isM3U(userValue) &&
-                state.series.length > 0 &&
-                state.currentUrl === userValue
-            ) {
-
-                /*
-                 * The Url/file field contains the playlist URL.
-                 * Play the current parsed playlist item instead of
-                 * validating the playlist URL as a song record.
-                 */
-                if (
-                    state.index === null ||
-                    !state.series[state.index]
-                ) {
-                    state.index = 0;
-                }
-
-                await playRecord(
-                    state.series[state.index],
-                    true
-                );
-
-                message(
-                    `Playing M3U item ${state.index + 1} of ${state.series.length}.`,
-                    "success"
-                );
-
-                return;
-            }
-
-
-            if (
-                isYouTube(userValue)
-            ) {
-
-                /* PLAY on a manually entered YouTube URL follows the same
-                 * rule as LOAD: it is a new source, not the previous record. */
-                const record =
-                    await resolveDirectYouTubeMetadata(
-                        createDirectYouTubeRecord(userValue)
-                    );
-
-                fillRecordFields(record);
-                updateStationList();
-
-                validate(record);
-
-                state.sourceType =
-                    "youtube";
-
-                state.series =
-                    [record];
-
-                state.index =
-                    0;
-
-                state.currentUrl =
-                    userValue;
-
-                state.previousUrl =
-                    userValue;
-
-                await playRecord(
-                    record,
-                    true
-                );
-
-                return;
-            }
-
-
-            /* RADIO */
-
-            if (
-                isStream(userValue)
-            ) {
-
-                const record = {
-
-                    author:
-                        author.value.trim(),
-
-                    title:
-                        title.value.trim(),
-
-                    urlFileName:
-                        userValue,
-
-                    urlLyric:
-                        urlLyric.value.trim()
-                };
-
-                validate(record);
-
-                state.sourceType =
-                    "stream";
-
-                state.series =
-                    [record];
-
-                state.index =
-                    0;
-
-                state.currentUrl =
-                    userValue;
-
-                state.previousUrl =
-                    userValue;
-
-                await playRecord(
-                    record,
-                    true
-                );
-
-                return;
-            }
-
-
-            /* CSV */
-
-            if (
-                isCSV(userValue)
-            ) {
-
-                await loadCSV(
-                    serverURL(userValue),
-                    true
-                );
-
-                return;
-            }
-
-
-            /* NORMAL AUDIO */
-
-            const record = {
-
-                author:
-                    author.value.trim(),
-
-                title:
-                    title.value.trim(),
-
-                urlFileName:
-                    userValue,
-
-                urlLyric:
-                    urlLyric.value.trim()
-            };
-
-            validate(record);
-
-            state.sourceType =
-                "single";
-
-            state.series =
-                [record];
-
-            state.index =
-                0;
-
-            state.currentUrl =
-                userValue;
-
-            state.previousUrl =
-                userValue;
-
-            await playRecord(
-                record,
-                true
-            );
-
+        state.awaitingUserPlay = false;
+        clearHTTPGuard();
+        hideAutoplayPrompt();
+        showMessageBox();
+        pauseCheckbox.checked = false;
+
+        if (!userValue) {
+            await loadCSV(DEFAULT_PLAYLIST_URL, true, true, true);
             return;
         }
 
-
-        /* CURRENTLY PLAYING */
-
         if (
-            userValue &&
-            userValue ===
-                state.currentUrl
+            state.paused &&
+            userValue === state.currentUrl &&
+            (isYouTube(userValue)
+                ? youtubePlayer?.getVideoData?.()?.video_id === youtubeVideoId(userValue)
+                : audio.src && audio.src === serverURL(userValue))
         ) {
-
-            if (
-                state.sourceType ===
-                "stream"
-            ) {
-
-                state.index =
-                    0;
-
-                await playRecord(
-                    state.series[0],
-                    true
-                );
-
-                message(
-                    "Radio stream restarted.",
-                    "success"
-                );
-
-                return;
-            }
-
-            if (
-                state.series.length > 1
-            ) {
-
-                state.index =
-                    (
-                        state.index + 1
-                    ) %
-                    state.series.length;
-
+            if (isYouTube(userValue)) {
+                youtubePlayer.playVideo();
             }
             else {
-
-                state.index =
-                    0;
+                await audio.play();
             }
-
-            await playRecord(
-                state.series[
-                    state.index
-                ],
-                true
-            );
-
-            message(
-                `Playing item ${state.index + 1} of ${state.series.length}.`,
-                "success"
-            );
-
+            state.playing = true;
+            state.paused = false;
+            message("Playback resumed.", "success");
+            updateDebug();
             return;
         }
 
+        const secondary = activeSecondaryPlaylist;
+        const secondaryRecords = secondary?.records || [];
+        const secondaryIndex =
+            secondaryRecords[secondary?.index]?.urlFileName === userValue
+                ? secondary.index
+                : secondaryRecords.findIndex(record => record.urlFileName === userValue);
 
-        /* DIFFERENT URL OR EMPTY */
-
-        if (
-            state.index !== null &&
-            state.series[
-                state.index
-            ]
-        ) {
-
-            await playRecord(
-                state.series[
-                    state.index
-                ],
-                true
-            );
-
-            message(
-                "Current item replayed; index kept."
-            );
-
+        if (secondaryIndex >= 0 && secondary.kind === "csv") {
+            secondary.index = secondaryIndex;
+            secondary.started = true;
+            youtubePlaylistSelect.value = String(secondaryIndex);
+            await playSecondaryCSVRecord(secondaryRecords[secondaryIndex]);
+            updateDebug();
             return;
         }
 
+        if (secondaryIndex >= 0 && secondary.kind === "youtube" && youtubePlayer) {
+            const record = secondaryRecords[secondaryIndex];
+            secondary.index = secondaryIndex;
+            youtubePlaylistSelect.value = String(secondaryIndex);
+            state.currentUrl = userValue;
+            state.previousUrl = userValue;
+            fillRecordFields(record);
+            showRecord(record);
+            youtubePlayer.playVideoAt(secondaryIndex);
+            startSecondaryNoAudioTimer(secondaryIndex);
+            updateDebug();
+            return;
+        }
+
+        const loadedRecordIndex =
+            state.series[state.index]?.urlFileName === userValue
+                ? state.index
+                : state.series.findIndex(record => record.urlFileName === userValue);
+
+        if (loadedRecordIndex >= 0) {
+            state.index = loadedRecordIndex;
+            await playRecord(state.series[loadedRecordIndex], true);
+            updateDebug();
+            return;
+        }
+
+        if (isCSV(userValue)) {
+            await loadCSV(serverURL(userValue), true, true, true);
+            return;
+        }
+
+        if (isRadioPlaylist(userValue)) {
+            await loadRadioPlaylist(serverURL(userValue), true, true, true);
+            return;
+        }
+
+        const record = isYouTube(userValue)
+            ? await resolveDirectYouTubeMetadata(createDirectYouTubeRecord(userValue))
+            : {
+                author: author.value.trim() || "Unknown",
+                title: title.value.trim() || "Audio source",
+                urlFileName: userValue,
+                urlLyric: urlLyric.value.trim()
+            };
+
+        validate(record);
+        state.sourceType = isYouTube(userValue)
+            ? "youtube"
+            : isStream(userValue) ? "stream" : "single";
+        state.series = [record];
+        state.index = 0;
+        state.currentUrl = userValue;
+        state.previousUrl = userValue;
+        await playRecord(record, true);
     }
     catch (error) {
 
@@ -9431,13 +9235,16 @@ function hideAutoplayPrompt() {
 async function playFromAutoplayPrompt() {
     resetPrimaryRecovery();
     const record = state.series[state.index];
-    const attemptGeneration = ++playAttemptGeneration;
-
-    if (!record) {
-        hideAutoplayPrompt();
-        state.awaitingUserPlay = false;
+    if (
+        !record ||
+        urlFileName.value.trim() !== record.urlFileName ||
+        activeSecondaryPlaylist
+    ) {
+        await playAction();
         return;
     }
+
+    const attemptGeneration = ++playAttemptGeneration;
 
     try {
         /*
@@ -9587,9 +9394,9 @@ async function initialize() {
                 return;
             }
 
-            if (isM3U(urlSource)) {
+            if (isRadioPlaylist(urlSource)) {
 
-                await loadM3U(
+                await loadRadioPlaylist(
                     serverURL(urlSource),
                     true,
                     true

@@ -147,7 +147,7 @@ The "<i>Lyric</i>" field is located below the "<b>URL/file</b>" field. Here, you
 
 <div style='margin-left:80px;'>
 	<ul style='list-style-type: none;'>
-		<li><b style='color:navy;'>Play:</b> <b>The playlist will jump to the next csv/m3u row</b> whenever you click "Play" again. However, if you click the "Load" button during playback, the song will restart, and the playlist will effectively consist solely of the song currently playing; subsequent clicks of either button will restart that song. You can select any other item appearing in the "Primary" or "Secondary" playlist, as well as any linked resource in the right-hand column.</li>
+		<li><b style='color:navy;'>Play:</b> Plays the URL in the Audio URL field, or resumes it if paused. If the field is empty, Play loads and plays the default <i>csv/a01songs.csv</i> playlist. Pressing Play again restarts the current item; playlists advance automatically or by choosing an item in the Primary or Secondary playlist.</li>
 			
 		<li><b style='color:navy;'>Stop:</b> The playback function is cancelled, the playlist, and the "URL/file" field, as well as the "Lyric/prose URL" one are cleared.</li>
 		<li><b style='color:navy;'>Load:</b> You must click "Stop": A. before clicking the "Load" button or B. to paste some new URL with the filename to play; otherwise, the playlist will restart.<b><i> If you paste an Internet URL containing a reference to a playlist, that playlist will completely replace the contents of the database</i></b>. During playback, clicking the button restarts the current playback and limits the playlist to the single song currently playing.</li>	
@@ -242,7 +242,7 @@ The "<i>M3U</i>" file format is more complex than "<i>CSV</i>", but you can conv
 
 <b style='color:maroon;font-weight:bold;'>
 Desktop playlist</b>:
-Use the sequence "Stop → Load → select the CSV/m3u file → Play".
+Use "Stop → Load → select the CSV, M3U, PLS or XSPF file → Play". You can also paste a playlist URL in Audio Url and press Play. For local PLS and XSPF files, stream URLs must be absolute HTTP or HTTPS addresses. An online HTTPS copy of The Lady still requires stations to support HTTPS; remote playlist URLs also need CORS permission.
 </div>
 <br><br><br><br>
 

@@ -29,7 +29,7 @@ else:
 APP = "thelady/music.html"
 MAX_BYTES = 10 * 1024 * 1024
 TIMEOUT = 20
-PLAYLIST_RE = re.compile(r"\.(csv|m3u|m3u8)$", re.I)
+PLAYLIST_RE = re.compile(r"\.(csv|m3u|m3u8|pls|xspf)$", re.I)
 
 
 def is_public_host(host):
@@ -49,7 +49,7 @@ def check_url(url):
     if parts.scheme not in ("http", "https") or not parts.hostname:
         return "Only HTTP and HTTPS URLs are allowed."
     if not PLAYLIST_RE.search(parts.path):
-        return "Only CSV, M3U and M3U8 resources may be proxied."
+        return "Only CSV, M3U, M3U8, PLS and XSPF resources may be proxied."
     if not is_public_host(parts.hostname):
         return "Private or local network targets are not allowed."
     return None
