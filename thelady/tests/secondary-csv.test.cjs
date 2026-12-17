@@ -228,6 +228,58 @@ test("selecting a primary CSV starts its first secondary row", async () => {
     assert.deepEqual(played, ["one.mp3", "two.mp3"]);
 });
 
+test("an HTTP playlist selection remains in the URL field for the online PLAY prompt", async () => {
+    const { context, listeners } = createPlayer();
+    const record = { author: "Radio", title: "Blues", urlFileName: "http://example.com/stream" };
+    context.state.series = [record];
+    context.stationSelect.value = "0";
+    context.urlFileName = { value: "" };
+    context.location = { protocol: "https:" };
+    context.document.baseURI = "https://lady.example/music.html";
+    context.URL = URL;
+    context.isLocalServer = () => false;
+    context.hideMessageBox = () => {};
+    context.showMessageBox = () => {};
+    context.showAutoplayPrompt = () => {};
+    context.fillRecordFields = item => { context.urlFileName.value = item.urlFileName; };
+    await listeners["station-change"]();
+
+    assert.equal(context.urlFileName.value, record.urlFileName);
+    assert.equal(context.state.awaitingUserPlay, true);
+    let played;
+    context.playRecord = async item => { played = item; return true; };
+    vm.runInContext(
+        section("async function playFromAutoplayPrompt()", "const autoplayPlayButton ="),
+        context
+    );
+    await context.playFromAutoplayPrompt();
+    assert.equal(played, record);
+    assert.equal(context.state.series[0], record);
+});
+
+test("the online PLAY prompt reports an HTTP stream failure without restarting the playlist", async () => {
+    const { context } = createPlayer();
+    const record = { author: "Radio", title: "Blues", urlFileName: "http://example.com/stream" };
+    context.state.series = [record];
+    context.state.index = 0;
+    context.urlFileName = { value: record.urlFileName };
+    context.isBlockedRemoteHTTP = () => true;
+    context.HTTP_STREAM_ERROR_MESSAGE = "Use an HTTPS stream or run The Lady on localhost.";
+    context.showMessageBox = () => {};
+    context.playRecord = async () => { throw new Error("Unsupported source"); };
+    context.console = { error() {} };
+    const messages = [];
+    context.message = (text, type) => messages.push([text, type]);
+    vm.runInContext(
+        section("async function playFromAutoplayPrompt()", "const autoplayPlayButton ="),
+        context
+    );
+    await context.playFromAutoplayPrompt();
+    assert.deepEqual(messages, [["Use an HTTPS stream or run The Lady on localhost.", "error"]]);
+    assert.equal(context.state.series[0], record);
+    assert.equal(context.state.awaitingUserPlay, false);
+});
+
 test("loading a primary CSV prepares its nested CSV even with autoplay disabled", async () => {
     const { context, played, select } = createPlayer();
     context.autoplayCheckbox.checked = false;

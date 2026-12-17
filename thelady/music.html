@@ -1006,6 +1006,9 @@ const DEFAULT_RADIO_RECORD = {
 const DEFAULT_PLAYLIST_URL =
     "./csv/a01songs.csv";
 
+const HTTP_STREAM_ERROR_MESSAGE =
+    "This HTTPS page could not play the HTTP stream. Use an HTTPS stream or run The Lady on localhost.";
+
 const AUDIO_EXTENSIONS = [
     ".mp3",
     ".wav",
@@ -7441,6 +7444,10 @@ ${error.message}`,
             selectedProtocol === "http:" &&
             !isLocalServer()
         ) {
+            fillRecordFields(record);
+            showRecord(record);
+            updateSourceType(record);
+
             /*
              * Keep the HTTP information in the message box, but also expose
              * the same real-user PLAY prompt used by the direct URL path.
@@ -8962,6 +8969,10 @@ audio.addEventListener(
                     "The browser does not support this audio source.";
         }
 
+        if (isBlockedRemoteHTTP(state.currentUrl)) {
+            text = HTTP_STREAM_ERROR_MESSAGE;
+        }
+
         message(
             text,
             "error"
@@ -9305,8 +9316,15 @@ async function playFromAutoplayPrompt() {
 
         state.playing = false;
         state.paused = false;
-        state.awaitingUserPlay = true;
-        showAutoplayPrompt();
+        state.awaitingUserPlay = false;
+        hideAutoplayPrompt();
+        showMessageBox();
+        message(
+            isBlockedRemoteHTTP(record.urlFileName)
+                ? HTTP_STREAM_ERROR_MESSAGE
+                : `Playback failed:\n${error.message}`,
+            "error"
+        );
         updateDebug();
         console.error("PLAY button playback failed:", error);
     }

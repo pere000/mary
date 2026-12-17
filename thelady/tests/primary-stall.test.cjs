@@ -161,3 +161,28 @@ test("recovery stops after every item stalls", async () => {
 test("YouTube playlist loading does not require the Data API or an API key", () => {
     assert.doesNotMatch(player, /YOUTUBE_API_KEY|youtube\/v3\/playlistItems|googleapis\.com\/youtube/);
 });
+
+test("HTTP stream errors on an HTTPS page explain the browser restriction", async () => {
+    const start = player.indexOf('audio.addEventListener(\n    "error"');
+    const end = player.indexOf("/* =========================================================\n   BUTTONS", start);
+    assert.ok(start >= 0 && end > start);
+    let onError;
+    const messages = [];
+    const context = {
+        audio: {
+            error: { code: 4 },
+            addEventListener(name, callback) { onError = callback; }
+        },
+        state: { currentUrl: "http://example.com/stream" },
+        HTTP_STREAM_ERROR_MESSAGE: "This HTTPS page could not play the HTTP stream. Use an HTTPS stream or run The Lady on localhost.",
+        isBlockedRemoteHTTP: () => true,
+        stopPrimaryStallMonitor() {},
+        updateDebug() {},
+        recoverPrimaryAudio() {},
+        message: text => messages.push(text)
+    };
+    vm.createContext(context);
+    vm.runInContext(player.slice(start, end), context);
+    await onError();
+    assert.match(messages[0], /HTTPS page.*HTTP stream.*localhost/);
+});
