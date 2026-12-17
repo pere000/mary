@@ -1,4 +1,4 @@
-Author|Title|urlLyric
+Author|Title|urlFileName|urlLyric
 The Beatles|Radio Beatles - You can select other source by clicking the Primary or Secondary Playlist|https://live.mystreaming.net/er/beatles/icecast.audio|https://you.radio/
 Bee Gees|Radio Bee Gees - You can select other source by clicking the Primary or Secondary Playlist|https://live.mystreaming.net/er/beegees/icecast.audio|https://you.radio/
 Cooked|San Bernardino|csv/bernardino.csv|
@@ -39,6 +39,7 @@ Celine Dion|Radio Celine Dion - You can select other source by clicking the Prim
 BB King|Radio BB King - You can select other source by clicking the Primary or Secondary Playlist|https://live.mystreaming.net/er/bbking/icecast.audio|https://you.radio/
 Barbara Streisand|Radio Barbara Streisand - You can select other source by clicking the Primary or Secondary Playlist|https://live.mystreaming.net/er/streisand/icecast.audio|https://you.radio/
 Adele|Radio Adele - You can select other source by clicking the Primary or Secondary Playlist|https://live.mystreaming.net/er/adele/icecast.audio|https://you.radio/
+Various Missippi Blues|Blueswave Radio|https://blueswave.radio:8000/blueswave|https://blueswave.radio/fm223/
 Various|San Bernardino|csv/bernardino.csv|
 Soulverdan|Soul Legends 60s & 70s - Sam Cooke, Otis Redding, Marvin Gaye, Al Green & Donny Hathaway|https://www.youtube.com/watch?v=4e3plORehpo|
 Oldies Melody|Golden Era of Blue Love So🤞Vincent Hart Romantic Oldies 60s 70s|https://www.youtube.com/watch?v=PakwsMAblww&list=RDPakwsMAblww&start_radio=1|

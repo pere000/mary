@@ -159,3 +159,28 @@ test("the autoplay prompt honors an edited or empty URL field", async () => {
             : ["csv", "./csv/a01songs.csv", true, true, true]);
     }
 });
+
+test("cancelling the playback prompt clears the URL without discarding the playlist", () => {
+    for (const file of ["music.html", "music-github.html"]) {
+        const source = readFileSync(join(__dirname, "..", file), "utf8");
+        const from = source.indexOf("const autoplayCancelButton =");
+        const to = source.indexOf("if (autoplayPlayButton)", from);
+        assert.ok(from >= 0 && to > from);
+        for (const url of ["urlLyric", "https://example.com/stream"]) {
+            const { context, records } = createPlayer(url);
+            const cancelButton = {};
+            Object.assign(context, {
+                document: { getElementById: () => cancelButton },
+                primaryPlaybackRequested: true,
+                stopPrimaryNoAudioTimer() {},
+                stopMetadataMonitor() {},
+                audio: { pause() {} }
+            });
+            vm.runInContext(source.slice(from, to), context);
+            cancelButton.onclick();
+            assert.equal(context.urlFileName.value, "");
+            assert.equal(context.state.awaitingUserPlay, false);
+            assert.equal(context.state.series, records);
+        }
+    }
+});
