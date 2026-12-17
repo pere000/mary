@@ -26,6 +26,32 @@ function createParser() {
     return context;
 }
 
+test("standalone copy fetches GitHub playlists directly and uses the local proxy for others", async () => {
+    const copy = readFileSync(join(__dirname, "../music-github.html"), "utf8");
+    const start = copy.lastIndexOf("function isLocalServer()", copy.indexOf("async function fetchPlaylist("));
+    const end = copy.indexOf("async function loadCSV(", start);
+    assert.ok(start >= 0 && end > start);
+    const requests = [];
+    const base = "https://raw.githubusercontent.com/pere000/mary/main/thelady/";
+    const context = {
+        URL,
+        document: { baseURI: base },
+        location: { hostname: "localhost" },
+        window: { location: { origin: "http://localhost:8080", href: "http://localhost:8080/music-github.html" } },
+        serverURL: url => new URL(url, base).href,
+        cacheBustedURL: url => url,
+        fetch: async url => requests.push(url)
+    };
+    vm.createContext(context);
+    vm.runInContext(copy.slice(start, end), context);
+    await context.fetchPlaylist("csv/a01songs.csv");
+    await context.fetchPlaylist("https://example.com/stations.pls");
+    assert.equal(requests[0], `${base}csv/a01songs.csv`);
+    const proxy = new URL(requests[1]);
+    assert.equal(proxy.origin + proxy.pathname, "http://localhost:8080/tace-fetch.php");
+    assert.equal(proxy.searchParams.get("url"), "https://example.com/stations.pls");
+});
+
 test("PLS entries preserve numerical order, titles and URLs containing equals signs", () => {
     const parser = createParser();
     const records = parser.parseRadioPlaylist(

@@ -64,9 +64,31 @@
 </ol>
   </li>
 </ol>
-<p>In every case you need <b>git</b> (to download the app) and a web server (the steps below guide you with the Python or PHP built-in servers).
+<p>For the full guided installation you need <b>git</b> (to download the app) and a web server (the steps below guide you with the Python or PHP built-in servers).
 Follow the steps for your system. PHP and Docker are not required (Docker or Podman is, however, highly recommended).
 Having problems with the install process? Ask an AI assistant to guide you (ChatGPT, Google Gemini, Microsoft Copilot, etc.). Tell it your operating system, the step you are on and the exact error message.</p>
+
+<section id="standalone-github" class="note">
+  <h2>Standalone GitHub-backed player</h2>
+  <p>This alternative does not require the full installation below. Download
+    <a href="https://github.com/pere000/mary/blob/main/thelady/music-github.html" target="_blank" rel="noopener">music-github.html</a>
+    from GitHub using the file page's download button. It loads images and playlists from the public GitHub repository, so it needs internet access and those resources can change when the repository changes.</p>
+  <ol>
+    <li><b>Run locally:</b> in the folder containing the file, start a local web server, for example <code>python3 -m http.server 8080 --bind 127.0.0.1</code> (use <code>python</code> instead of <code>python3</code> where appropriate), then open <a href="http://localhost:8080/music-github.html">http://localhost:8080/music-github.html</a>. Leave the server running; press Ctrl+C in its terminal to stop it. If port 8080 is in use, choose another port in both places.</li>
+    <li><b>Or publish online:</b> upload the HTML file to an HTTPS website and open it at that website's address. No domain name needs to be written into the HTML. The GitHub resource URLs remain unchanged unless you edit them.</li>
+  </ol>
+  <p>Opening the HTML file directly with <code>file://</code> can play compatible audio, but YouTube embeds and the embedded Libera chat may not work. Remote playlists can require CORS permission, and browsers may block HTTP-only streams on an HTTPS page.</p>
+
+  <h3>Optional: better YouTube playlist listings</h3>
+  <p>Individual embedded YouTube videos do not require an API key. For playlist titles and ordering from the YouTube Data API:</p>
+  <ol>
+    <li>Download <a href="https://github.com/pere000/mary/blob/main/thelady/youtube-playlist.php" target="_blank" rel="noopener">youtube-playlist.php</a> and place it in the same folder as <code>music-github.html</code>. The web server must execute PHP; a static server such as Python's <code>http.server</code> cannot run this backend.</li>
+    <li>In <a href="https://console.cloud.google.com/" target="_blank" rel="noopener">Google Cloud Console</a>, create or select a project, enable <b>YouTube Data API v3</b>, and create an API key under <b>APIs &amp; Services &gt; Credentials</b>. See <a href="https://developers.google.com/youtube/v3/getting-started" target="_blank" rel="noopener">Google's setup instructions</a>.</li>
+    <li>Set the environment variable <code>YOUTUBE_API_KEY</code> to that key in the PHP server's runtime environment, following your hosting provider's instructions, and restart or reload PHP if required. The server needs outbound HTTPS access to Google. A static host alone cannot supply this backend.</li>
+    <li>Restrict the key to the YouTube Data API and, where possible, to the server's IP address. Keep it out of HTML, URLs, source code and public repositories. Monitor API quota: public visitors can trigger playlist lookups.</li>
+  </ol>
+  <p>Without the configured backend, the app uses YouTube's embedded player for playlists when possible; the displayed list or titles may be incomplete. The API lookup is limited to 200 items and caches results for 24 hours. An API key does not grant access to private playlists.</p>
+</section>
 
 <section id="easy" class="note">
   <b>Easiest way (no git, Python or PHP):</b> download the zip for your system from the

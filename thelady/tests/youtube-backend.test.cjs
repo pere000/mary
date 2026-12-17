@@ -79,3 +79,19 @@ test("browser reports backend errors and falls back", async () => {
     assert.equal(await context.fetchYouTubePlaylistItems("PL_test"), null);
     assert.match(messages[0], /lookup unavailable/);
 });
+
+test("standalone file reports that YouTube playlist lookup needs a server", async () => {
+    const copy = readFileSync(join(root, "music-github.html"), "utf8");
+    const from = copy.indexOf("async function fetchYouTubePlaylistItems(");
+    const to = copy.indexOf("function youtubePlaylistLoadArgs(", from);
+    assert.ok(from >= 0 && to > from);
+    const messages = [];
+    const context = {
+        location: { protocol: "file:" },
+        message: text => messages.push(text)
+    };
+    vm.createContext(context);
+    vm.runInContext(copy.slice(from, to), context);
+    assert.equal(await context.fetchYouTubePlaylistItems("PL_test"), null);
+    assert.match(messages[0], /needs a server/);
+});
