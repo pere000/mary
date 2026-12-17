@@ -55,8 +55,8 @@
   <li>Directly from <code>thelady/music.html</code> (very restricted: local audio files only).</li>
   <li>From a local web server of your choice:
     <ol type="A">
-      <li>based on <b>Python</b> (<code>mary.py</code>, the default in these steps),</li>
-      <li>the <b>PHP</b> built-in web server (<code>php -S</code>),</li>
+      <li>the <b>PHP</b> built-in web server (<code>php -S</code>, the default in these steps),</li>
+      <li>the <b>Python</b> alternative (<code>mary.py</code>),</li>
       <li>or any server you personally possess.</li>
     </ol>
   </li>
@@ -64,8 +64,7 @@
 </ol>
   </li>
 </ol>
-<p>For the full guided installation you need <b>git</b> (to download the app) and a web server (the steps below guide you with the Python or PHP built-in servers).
-Follow the steps for your system. PHP and Docker are not required (Docker or Podman is, however, highly recommended).
+<p>For the full guided installation you need <b>git</b> (to download the app) and a local web server. The steps below use PHP; Python is an alternative. Docker or Podman is optional.
 Having problems with the install process? Ask an AI assistant to guide you (ChatGPT, Google Gemini, Microsoft Copilot, etc.). Tell it your operating system, the step you are on and the exact error message.</p>
 
 <section id="standalone-github" class="note">
@@ -90,6 +89,14 @@ Having problems with the install process? Ask an AI assistant to guide you (Chat
   <p>Without the configured backend, the app uses YouTube's embedded player for playlists when possible; the displayed list or titles may be incomplete. The API lookup is limited to 200 items and caches results for 24 hours. An API key does not grant access to private playlists.</p>
 </section>
 
+<section id="php-server" class="note">
+  <h2>About the PHP local server</h2>
+  <p>PHP includes a small web server for local development. Install PHP's command-line program, check it with <code>php --version</code>, and run <code>php -S 127.0.0.1:8080</code> from the Mary repository folder. That folder becomes the server's document root. Open <a href="http://localhost:8080/thelady/music.html">http://localhost:8080/thelady/music.html</a>; the PHP server does not open the browser automatically.</p>
+  <p>The server runs the included <code>tace-fetch.php</code> local playlist proxy. It can also run <code>youtube-playlist.php</code> when <code>YOUTUBE_API_KEY</code> is configured in the PHP process environment, as described above. Keep the terminal open while using the app; press Ctrl+C to stop the server. If port 8080 is occupied, use <code>php -S 127.0.0.1:9000</code> and open the same address with port 9000.</p>
+  <p><code>127.0.0.1</code> limits access to this computer. PHP's built-in server is for development and must not be used as a public production server. See the <a href="https://www.php.net/manual/en/features.commandline.webserver.php" target="_blank" rel="noopener">PHP built-in web server manual</a> and <a href="https://www.php.net/manual/en/install.php" target="_blank" rel="noopener">PHP installation manual</a>.</p>
+  <p><b>Python alternative:</b> install Python 3.8 or newer, then run <code>python mary.py</code> on Windows or <code>python3 mary.py</code> on Linux/macOS from the repository folder. It opens the local app and includes its own playlist proxy, but does not execute the PHP YouTube playlist backend.</p>
+</section>
+
 <section id="easy" class="note">
   <b>Easiest way (no git, Python or PHP):</b> download the zip for your system from the
   <a href="https://github.com/pere000/mary/releases/latest" target="_blank" rel="noopener">Releases page</a>
@@ -100,7 +107,7 @@ Having problems with the install process? Ask an AI assistant to guide you (Chat
 </section>
 
 <section id="start">
-  <p>The installer guides you step by step: git, the app download, publishing your own copy, Python, and the first run.
+  <p>The installer guides you step by step: git, the app download, publishing your own copy, PHP, and the first run.
   Your progress is saved in this browser (IndexedDB), so you can close the page and continue later.</p>
   <button id="startBtn" type="button">Start to install</button>
   <p id="resumeNote" hidden></p>
@@ -154,19 +161,17 @@ Having problems with the install process? Ask an AI assistant to guide you (Chat
       <div class="cmd"><code>npx surge . {{SITE}}.surge.sh</code><button>Copy</button></div>
       The first time, <code>surge</code> asks for your email and a password. That creates your free account, and nothing is typed visibly in the password field.
       When it finishes, open <code>https://{{SITE}}.surge.sh</code> in your browser.
-      <div class="note">Your published site works without Python. The steps below are only for running the local server on this computer.</div>
+      <div class="note">Your published site does not need a local server. The steps below are for running the app on this computer.</div>
     </li>
-    <li><b>Check for Python.</b>
-      <div class="cmd"><code>python --version</code><button>Copy</button></div>
-      It must print <code>Python 3.8</code> or higher. If typing <code>python</code> opens the Microsoft Store, Python is not installed.
+    <li><b>Check for PHP.</b>
+      <div class="cmd"><code>php --version</code><button>Copy</button></div>
+      If it prints a version, continue to step 9.
     </li>
-    <li><b>Install Python</b> if needed:
-      <div class="cmd"><code>winget install Python.Python.3.12</code><button>Copy</button></div>
-      or download it from <a href="https://www.python.org/downloads/" target="_blank" rel="noopener">python.org</a> and tick <b>"Add python.exe to PATH"</b>. Then close and reopen Command Prompt and re-enter the folder with <code>cd {{DIR}}</code>.
+    <li><b>Install PHP</b> if needed. Follow the <a href="https://www.php.net/manual/en/install.windows.php" target="_blank" rel="noopener">PHP installation instructions for Windows</a>, including making <code>php.exe</code> available on your PATH. Then reopen Command Prompt, check <code>php --version</code>, and return to the app folder with <code>cd {{DIR}}</code>.
     </li>
-    <li><b>Start Mary</b> (from inside the folder):
-      <div class="cmd"><code>python mary.py</code><button>Copy</button></div>
-      <div class="note"><b>Option B, PHP instead of Python:</b> if you already have PHP, run <code>php -S localhost:8000</code> in the app folder and open <code>http://localhost:8000/thelady/music.html</code>. PHP also runs <code>tace-fetch.php</code> for remote playlists.</div>
+    <li><b>Start the PHP server</b> from inside the app folder:
+      <div class="cmd"><code>php -S 127.0.0.1:8080</code><button>Copy</button></div>
+      Open <a href="http://localhost:8080/thelady/music.html">http://localhost:8080/thelady/music.html</a> and leave Command Prompt open.
     </li>
   </ol>
   <div class="note">Having problems with the install process? Ask an AI assistant to guide you (ChatGPT, Google Gemini, Microsoft Copilot, etc.). Tell it your operating system, the step you are on and the exact error message.</div>
@@ -206,19 +211,19 @@ Having problems with the install process? Ask an AI assistant to guide you (Chat
       <div class="cmd"><code>npx surge . {{SITE}}.surge.sh</code><button>Copy</button></div>
       The first time, <code>surge</code> asks for your email and a password. That creates your free account, and nothing is typed visibly in the password field.
       When it finishes, open <code>https://{{SITE}}.surge.sh</code> in your browser.
-      <div class="note">Your published site works without Python. The steps below are only for running the local server on this computer.</div>
+      <div class="note">Your published site does not need a local server. The steps below are for running the app on this computer.</div>
     </li>
-    <li><b>Check for Python.</b>
-      <div class="cmd"><code>python3 --version</code><button>Copy</button></div>
-      It must print 3.8 or higher. Most distributions already have it.
+    <li><b>Check for PHP.</b>
+      <div class="cmd"><code>php --version</code><button>Copy</button></div>
+      If it prints a version, continue to step 9.
     </li>
-    <li><b>Install Python</b> if needed:
-      <div class="cmd"><code>sudo apt install python3</code><button>Copy</button></div>
-      Fedora: <code>sudo dnf install python3</code>. Arch: <code>sudo pacman -S python</code>.
+    <li><b>Install PHP</b> if needed:
+      <div class="cmd"><code>sudo apt install php-cli</code><button>Copy</button></div>
+      Fedora: <code>sudo dnf install php-cli</code>. Arch: <code>sudo pacman -S php</code>.
     </li>
-    <li><b>Start Mary</b> (from inside the folder):
-      <div class="cmd"><code>python3 mary.py</code><button>Copy</button></div>
-      <div class="note"><b>Option B, PHP instead of Python:</b> if you already have PHP, run <code>php -S localhost:8000</code> in the app folder and open <code>http://localhost:8000/thelady/music.html</code>. PHP also runs <code>tace-fetch.php</code> for remote playlists.</div>
+    <li><b>Start the PHP server</b> from inside the app folder:
+      <div class="cmd"><code>php -S 127.0.0.1:8080</code><button>Copy</button></div>
+      Open <a href="http://localhost:8080/thelady/music.html">http://localhost:8080/thelady/music.html</a> and leave the terminal open.
     </li>
   </ol>
   <div class="note">Having problems with the install process? Ask an AI assistant to guide you (ChatGPT, Google Gemini, Microsoft Copilot, etc.). Tell it your operating system, the step you are on and the exact error message.</div>
@@ -254,18 +259,17 @@ Having problems with the install process? Ask an AI assistant to guide you (Chat
       <div class="cmd"><code>npx surge . {{SITE}}.surge.sh</code><button>Copy</button></div>
       The first time, <code>surge</code> asks for your email and a password. That creates your free account, and nothing is typed visibly in the password field.
       When it finishes, open <code>https://{{SITE}}.surge.sh</code> in your browser.
-      <div class="note">Your published site works without Python. The steps below are only for running the local server on this computer.</div>
+      <div class="note">Your published site does not need a local server. The steps below are for running the app on this computer.</div>
     </li>
-    <li><b>Check for Python.</b>
-      <div class="cmd"><code>python3 --version</code><button>Copy</button></div>
-      It must print 3.8 or higher. Most distributions already have it.
+    <li><b>Check for PHP.</b>
+      <div class="cmd"><code>php --version</code><button>Copy</button></div>
+      If it prints a version, continue to step 9.
     </li>
-    <li><b>Install Python</b> if needed:
-      Download it from <a href="https://www.python.org/downloads/" target="_blank" rel="noopener">python.org</a> or use your system's package manager.
+    <li><b>Install PHP</b> if needed, following the <a href="https://www.php.net/manual/en/install.php" target="_blank" rel="noopener">PHP installation manual</a> or your system's package manager instructions. Ensure the PHP command-line program is available on your PATH.
     </li>
-    <li><b>Start Mary</b> (from inside the folder):
-      <div class="cmd"><code>python3 mary.py</code><button>Copy</button></div>
-      <div class="note"><b>Option B, PHP instead of Python:</b> if you already have PHP, run <code>php -S localhost:8000</code> in the app folder and open <code>http://localhost:8000/thelady/music.html</code>. PHP also runs <code>tace-fetch.php</code> for remote playlists.</div>
+    <li><b>Start the PHP server</b> from inside the app folder:
+      <div class="cmd"><code>php -S 127.0.0.1:8080</code><button>Copy</button></div>
+      Open <a href="http://localhost:8080/thelady/music.html">http://localhost:8080/thelady/music.html</a> and leave the terminal open.
     </li>
   </ol>
   <div class="note">Having problems with the install process? Ask an AI assistant to guide you (ChatGPT, Google Gemini, Microsoft Copilot, etc.). Tell it your operating system, the step you are on and the exact error message.</div>
@@ -305,29 +309,29 @@ Having problems with the install process? Ask an AI assistant to guide you (Chat
       <div class="cmd"><code>npx surge . {{SITE}}.surge.sh</code><button>Copy</button></div>
       The first time, <code>surge</code> asks for your email and a password. That creates your free account, and nothing is typed visibly in the password field.
       When it finishes, open <code>https://{{SITE}}.surge.sh</code> in your browser.
-      <div class="note">Your published site works without Python. The steps below are only for running the local server on this computer.</div>
+      <div class="note">Your published site does not need a local server. The steps below are for running the app on this computer.</div>
     </li>
-    <li><b>Check for Python.</b>
-      <div class="cmd"><code>python3 --version</code><button>Copy</button></div>
-      It must print 3.8 or higher. The developer tools also provide Python 3.
+    <li><b>Check for PHP.</b>
+      <div class="cmd"><code>php --version</code><button>Copy</button></div>
+      If it prints a version, continue to step 9.
     </li>
-    <li><b>Install Python</b> if needed:
-      Download it from <a href="https://www.python.org/downloads/" target="_blank" rel="noopener">python.org</a>, or with Homebrew:
-      <div class="cmd"><code>brew install python</code><button>Copy</button></div>
+    <li><b>Install PHP</b> if needed, for example with Homebrew:
+      <div class="cmd"><code>brew install php</code><button>Copy</button></div>
+      Or follow the <a href="https://www.php.net/manual/en/install.macosx.php" target="_blank" rel="noopener">PHP installation instructions for macOS</a>.
     </li>
-    <li><b>Start Mary</b> (from inside the folder):
-      <div class="cmd"><code>python3 mary.py</code><button>Copy</button></div>
-      <div class="note"><b>Option B, PHP instead of Python:</b> if you already have PHP, run <code>php -S localhost:8000</code> in the app folder and open <code>http://localhost:8000/thelady/music.html</code>. PHP also runs <code>tace-fetch.php</code> for remote playlists.</div>
+    <li><b>Start the PHP server</b> from inside the app folder:
+      <div class="cmd"><code>php -S 127.0.0.1:8080</code><button>Copy</button></div>
+      Open <a href="http://localhost:8080/thelady/music.html">http://localhost:8080/thelady/music.html</a> and leave Terminal open.
     </li>
   </ol>
   <div class="note">Having problems with the install process? Ask an AI assistant to guide you (ChatGPT, Google Gemini, Microsoft Copilot, etc.). Tell it your operating system, the step you are on and the exact error message.</div>
 </div>
 
 <div id="status">
-  Your browser will open the app at
+  Open the app in your browser at
   <a href="http://localhost:8080/thelady/music.html">http://localhost:8080/thelady/music.html</a>.
-  Press <b>Ctrl+C</b> in the terminal to stop it. If port 8080 is busy, add
-  <code>--port 9000</code> to the command and open <code>localhost:9000</code> instead.
+  Press <b>Ctrl+C</b> in the terminal to stop the server. If port 8080 is busy, run
+  <code>php -S 127.0.0.1:9000</code> and open <code>localhost:9000</code> instead.
 </div>
 <section id="trouble">
   <h2>Troubleshooting</h2>
@@ -347,12 +351,12 @@ Having problems with the install process? Ask an AI assistant to guide you (Chat
   <details><summary>Nothing appears when I type my surge password</summary>
     <p>That is normal: the password is hidden while you type. Type it and press Enter.</p>
   </details>
-  <details><summary><code>git</code> or <code>python</code> is "not recognized" / "command not found" right after installing</summary>
-    Close the terminal and open a new one. A terminal opened before the installation doesn't see the new program.
+  <details><summary><code>git</code>, <code>php</code> or <code>python</code> is "not recognized" / "command not found" right after installing</summary>
+    Close the terminal and open a new one. Ensure the program is installed and available on your PATH, then run its version command again.
   </details>
 
   <details><summary>Windows: <code>python</code> opens the Microsoft Store</summary>
-    Python isn't installed yet. Install it (step 8), then open a new Command Prompt. You can also try the Python launcher:
+    For the optional Python alternative, install Python, then open a new Command Prompt. You can also try the Python launcher:
     <code>py --version</code> and <code>py mary.py</code>. If the Store still opens, turn off
     <i>Settings → Apps → Advanced app settings → App execution aliases</i> for "python.exe".
   </details>
@@ -360,8 +364,7 @@ Having problems with the install process? Ask an AI assistant to guide you (Chat
   <details><summary>Windows: <code>winget</code> is not recognized</summary>
     Older Windows 10 versions don't have it. Download the installers instead:
     <a href="https://git-scm.com/download/win" target="_blank" rel="noopener">git</a> and
-    <a href="https://www.python.org/downloads/" target="_blank" rel="noopener">Python</a>
-    (tick <b>"Add python.exe to PATH"</b>).
+    <a href="https://www.php.net/manual/en/install.windows.php" target="_blank" rel="noopener">PHP</a>.
   </details>
 
   <details><summary>Linux/macOS: <code>python</code> doesn't exist</summary>
@@ -387,24 +390,25 @@ Having problems with the install process? Ask an AI assistant to guide you (Chat
   </details>
 
   <details><summary>"Python 3.8 or newer is required"</summary>
-    Your Python is too old. Install a newer version (step 8) and run the version check again.
+    For the optional Python alternative, install a newer Python version and run the version check again.
   </details>
 
   <details><summary>"Port 8080 is busy"</summary>
-    Another program uses that port. Start with another one, for example <code>python mary.py --port 9000</code>
-    (<code>python3</code> on Linux/macOS), then open <code>http://localhost:9000/thelady/music.html</code>.
+    Another program uses that port. Run <code>php -S 127.0.0.1:9000</code> instead, then open
+    <code>http://localhost:9000/thelady/music.html</code>. For the Python alternative, use <code>python mary.py --port 9000</code>
+    (<code>python3</code> on Linux/macOS).
   </details>
 
   <details><summary>The browser didn't open by itself</summary>
-    Open <code>http://localhost:8080/thelady/music.html</code> yourself while <code>mary.py</code> is still running.
+    The PHP server does not open a browser. Open <code>http://localhost:8080/thelady/music.html</code> yourself while the server is running.
   </details>
 
-  <details><summary>Windows asks to allow Python through the firewall</summary>
-    Mary only listens on your own computer (127.0.0.1), so no network access is needed. You can click <b>Cancel</b>.
+  <details><summary>Windows asks to allow PHP or Python through the firewall</summary>
+    The local server only listens on your own computer (127.0.0.1), so allowing incoming network access is not needed. You can click <b>Cancel</b>.
   </details>
 
   <details><summary>A remote playlist (<code>?source=https://...</code>) doesn't load</summary>
-    Check that you are online and that the address ends in <code>.csv</code>, <code>.m3u</code> or <code>.m3u8</code>.
+    Check that you are online and that the address ends in <code>.csv</code>, <code>.m3u</code>, <code>.m3u8</code>, <code>.pls</code> or <code>.xspf</code>.
     Playlists on private or local network addresses are blocked on purpose.
   </details>
 
@@ -519,7 +523,7 @@ Having problems with the install process? Ask an AI assistant to guide you (Chat
 
   document.querySelectorAll(".os").forEach(function (section) {
     section.querySelectorAll("ol > li").forEach(function (li, i) {
-      var id = section.id + ":" + i;
+      var id = section.id + (i >= 6 ? ":php:" : ":") + i;
       var box = document.createElement("input");
       box.type = "checkbox";
       box.className = "tick";
