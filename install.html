@@ -56,7 +56,7 @@
   <li>From a local web server of your choice:
     <ol type="A">
       <li>the <b>PHP</b> built-in web server (<code>php -S</code>, the default in these steps),</li>
-      <li>the <b>Python</b> alternative (<code>mary.py</code>),</li>
+      <li>the <b>Python</b> alternative (<a href="https://github.com/pere000/mary/blob/main/mary.py" target="_blank" rel="noopener"><code>mary.py</code></a>),</li>
       <li>or any server you personally possess.</li>
     </ol>
   </li>
@@ -94,7 +94,7 @@ Having problems with the install process? Ask an AI assistant to guide you (Chat
   <p>PHP includes a small web server for local development. Install PHP's command-line program, check it with <code>php --version</code>, and run <code>php -S 127.0.0.1:8080</code> from the Mary repository folder. That folder becomes the server's document root. Open <a href="http://localhost:8080/thelady/music.html">http://localhost:8080/thelady/music.html</a>; the PHP server does not open the browser automatically.</p>
   <p>The server runs the included <code>tace-fetch.php</code> local playlist proxy. It can also run <code>youtube-playlist.php</code> when <code>YOUTUBE_API_KEY</code> is configured in the PHP process environment, as described above. Keep the terminal open while using the app; press Ctrl+C to stop the server. If port 8080 is occupied, use <code>php -S 127.0.0.1:9000</code> and open the same address with port 9000.</p>
   <p><code>127.0.0.1</code> limits access to this computer. PHP's built-in server is for development and must not be used as a public production server. See the <a href="https://www.php.net/manual/en/features.commandline.webserver.php" target="_blank" rel="noopener">PHP built-in web server manual</a> and <a href="https://www.php.net/manual/en/install.php" target="_blank" rel="noopener">PHP installation manual</a>.</p>
-  <p><b>Python alternative:</b> install Python 3.8 or newer, then run <code>python mary.py</code> on Windows or <code>python3 mary.py</code> on Linux/macOS from the repository folder. It opens the local app and includes its own playlist proxy, but does not execute the PHP YouTube playlist backend.</p>
+  <p><b>Python alternative:</b> install <a href="https://www.python.org/downloads/" target="_blank" rel="noopener">Python 3.8 or newer</a>. <a href="https://github.com/pere000/mary/blob/main/mary.py" target="_blank" rel="noopener">mary.py</a> is included in the repository; download the <a href="https://github.com/pere000/mary/archive/refs/heads/main.zip">full repository ZIP</a> or clone it using the steps below. The script also needs the included <code>thelady</code> folder, so downloading <code>mary.py</code> alone is not enough. From the repository folder, run <code>python mary.py</code> on Windows or <code>python3 mary.py</code> on Linux/macOS. It opens the local app and includes its own playlist proxy, but does not execute the PHP YouTube playlist backend.</p>
 </section>
 
 <section id="easy" class="note">
