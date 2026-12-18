@@ -77,6 +77,9 @@ Having problems with the install process? Ask an AI assistant to guide you (Chat
     <li><b>Or publish online:</b> upload the HTML file to an HTTPS website and open it at that website's address. No domain name needs to be written into the HTML. The GitHub resource URLs remain unchanged unless you edit them.</li>
   </ol>
   <p>Opening the HTML file directly with <code>file://</code> can play compatible audio, but YouTube embeds and the embedded Libera chat may not work. Remote playlists can require CORS permission, and browsers may block HTTP-only streams on an HTTPS page.</p>
+  <h3>Recording AAC radio as MP3</h3>
+  <p>For AAC stations, download <a href="https://github.com/pere000/mary/blob/main/thelady/radio-record.php" target="_blank" rel="noopener">radio-record.php</a> beside <code>music-github.html</code>. Install <a href="https://ffmpeg.org/download.html" target="_blank" rel="noopener">FFmpeg</a> with the <code>libmp3lame</code> encoder, make sure <code>ffmpeg</code> is on the PHP server's PATH, and start the PHP built-in server on <code>127.0.0.1</code> as above. The player folder must be writable by PHP.</p>
+  <p>Play the station, then click <b>RECORD RADIO</b> and <b>STOP AND SAVE RECORDING</b>. The converted MP3 is saved in the player folder. There is no fixed recording duration, but keep the player tab open: recording stops if the page closes or its status checks are absent for three minutes. FFmpeg and PHP errors appear in the recording status. This helper is for the local PHP built-in server only, not public hosting. MP3 and FLAC streams continue to use the browser's existing recording download.</p>
 
   <h3>Optional: better YouTube playlist listings</h3>
   <p>Individual embedded YouTube videos do not require an API key. For playlist titles and ordering from the YouTube Data API:</p>
