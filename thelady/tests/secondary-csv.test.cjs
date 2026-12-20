@@ -67,6 +67,7 @@ function createPlayer() {
         isYouTube: value => value.startsWith("https://youtube.example/"),
         normalizeYouTubeUrl: () => "https://youtube.example/video",
         validate() {},
+        registerPublicPlaylistEntries() {},
         clearHTTPGuard() {},
         hideAutoplayPrompt() {},
         stopPrimaryNoAudioTimer() {},

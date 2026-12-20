@@ -752,6 +752,7 @@ main.container {
 <div style='background-color:#BF9903;margin:5px 0 5px 0;padding:5px 5px 5px 5px;border-radius: 15px;'>
     <div class="buttons">
         <button id="loadBtn">LOAD</button>
+        <button id="localAudioPickerBtn" type="button">LOCAL AUDIO FILES</button>
         <button id="playBtn" style='background-color:navy;color:white;'><b>PLAY</b></button>
         <button id="stopBtn">STOP</button>
         <button id="openYoutubeBtn" style='display:none;' disabled>OPEN YOUTUBE</button>
@@ -4227,6 +4228,10 @@ function youtubeErrorMessage(code) {
 
 function isAudio(value) {
 
+    if (isLocalServer() && value.startsWith(new URL("local-audio.php", window.location.href).href + "?")) {
+        return true;
+    }
+
     const v =
         value
             .split("?")[0]
@@ -6900,6 +6905,44 @@ async function loadAction() {
 
 
 /* =========================================================
+   LOCAL AUDIO PICKER
+   ========================================================= */
+
+const localAudioPickerBtn = document.getElementById("localAudioPickerBtn");
+localAudioPickerBtn.addEventListener("click", async () => {
+    if (!isLocalServer()) {
+        message("Local audio browsing requires the localhost PHP server.", "error");
+        return;
+    }
+    localAudioPickerBtn.disabled = true;
+    try {
+        const response = await fetch(new URL("local-audio.php", window.location.href), {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Lady-Local-Audio": "1" },
+            body: "{}"
+        });
+        const contentType = response.headers.get("content-type") || "";
+        if (!contentType.includes("application/json")) {
+            throw new Error(`The local file helper is missing or PHP is not running (HTTP ${response.status}).`);
+        }
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
+        if (result.cancelled) return;
+        if (!/^[a-f0-9]{32}$/.test(result.id)) throw new Error("The local file helper returned an invalid link.");
+        const url = new URL("local-audio.php", window.location.href);
+        url.searchParams.set("id", result.id);
+        urlFileName.value = url.href;
+        await loadAction();
+    } catch (error) {
+        console.error("Could not select local audio:", error);
+        message(`Could not select local audio: ${error.message}`, "error");
+    } finally {
+        localAudioPickerBtn.disabled = false;
+    }
+});
+
+
+/* =========================================================
    CHOOSE LOCAL FILE
    ========================================================= */
 
@@ -7149,6 +7192,8 @@ function chooseLocalFile() {
                             state.previousUrl =
                                 file.name;
 
+                            fillRecordFields(record);
+
                             audio.src =
                                 objectURL;
 
@@ -7222,6 +7267,20 @@ async function playAction() {
 
         if (!userValue) {
             await loadCSV(DEFAULT_PLAYLIST_URL, true, true, true);
+            return;
+        }
+
+        if (
+            state.sourceType === "single" &&
+            state.currentUrl === userValue &&
+            state.series[state.index]?.urlFileName === userValue &&
+            audio.src.startsWith("blob:")
+        ) {
+            await audio.play();
+            state.playing = true;
+            state.paused = false;
+            message("Playback resumed.", "success");
+            updateDebug();
             return;
         }
 

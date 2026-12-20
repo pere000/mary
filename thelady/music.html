@@ -4,6 +4,75 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>IndexedDB Audio / CSV / Radio Player Server</title>
+<script>
+const APP_GITHUB_ROOT = "https://raw.githubusercontent.com/pere000/mary/main/thelady/";
+const APP_WEB_ROOT = "https://mary-git-791268611800.europe-southwest1.run.app/thelady/";
+const builtInPlaylists = new Set([
+    "csv/a01songs.csv", "csv/40s50s.csv", "csv/dmt.csv", "csv/gallimore0.csv",
+    "csv/howToUse.csv", "csv/mediterranean.csv", "csv/medium.csv", "csv/mixed0.csv",
+    "csv/myBlues.csv", "csv/mystic.csv", "csv/neuropsyche.csv", "csv/pioxii.csv",
+    "csv/sinatra0.csv", "csv/t1Omaha.csv", "csv/t2Gold.csv", "csv/t3Juno.csv",
+    "csv/t4Sword.csv", "csv/t5Utah.csv", "csv/tace.csv", "csv/taceDocs.csv",
+    "csv/the100.csv", "m3u/blues_final.m3u"
+]);
+const builtInImages = new Set([
+    "favicon.png", "favicon.ico", "img/VirgendelaLuz.jpg", "img/divider.png",
+    "img/the-lady-business-card.png", "img/070cb9f6d1ddbe8723f2.webp",
+    "img/howToUseThisApp.png", "img/Flag_of_the_United_States_(DDD-F-416E_specifications).svg.webp",
+    "img/Flag_of_the_United_Kingdom_(1-2).svg.webp", "img/Flag_of_Canada_(Pantone).svg.webp",
+    "img/Miraculous_medal.jpg"
+]);
+
+document.addEventListener("error", event => {
+    const element = event.target;
+    const attribute = element.tagName === "IMG" ? "src" : element.tagName === "LINK" ? "href" : null;
+    if (!attribute) return;
+    const path = element.getAttribute(attribute)?.replace(/^\.\//, "");
+    if (builtInImages.has(path)) element.setAttribute(attribute, new URL(path, APP_GITHUB_ROOT).href);
+}, true);
+
+async function fetchAppFile(path) {
+    const local = new URL(path, window.location.href);
+    if (local.protocol !== "file:") {
+        try {
+            const response = await fetch(local.href, { cache: "no-store" });
+            if (response.status !== 404 && response.status !== 410) return response;
+        } catch (error) {
+            console.warn("Could not load built-in resource from this server:", error);
+        }
+    }
+    return fetch(new URL(path, APP_GITHUB_ROOT).href, { cache: "no-store" });
+}
+
+function openAppDocument(path) {
+    const popup = window.open("about:blank", "_blank");
+    if (!popup) {
+        console.error("Could not open the help page: the browser blocked the new tab.");
+        return;
+    }
+    popup.opener = null;
+    const local = new URL(path, window.location.href);
+    const fallback = new URL(path, path.startsWith("htm/") ? APP_WEB_ROOT : APP_GITHUB_ROOT);
+    if (local.protocol === "file:") {
+        popup.location.href = fallback.href;
+        return;
+    }
+    fetch(local.href, { method: "HEAD", cache: "no-store" })
+        .then(response => { popup.location.href = response.status === 404 || response.status === 410 ? fallback.href : local.href; })
+        .catch(error => {
+            console.warn("Could not check the local help page:", error);
+            popup.location.href = fallback.href;
+        });
+}
+
+document.addEventListener("click", event => {
+    const link = event.target.closest("a");
+    const path = link?.getAttribute("href");
+    if (!["htm/howToDo.html", "htm/licence.html", "txt/countries.txt"].includes(path)) return;
+    event.preventDefault();
+    openAppDocument(path);
+});
+</script>
 <link rel="icon" type="image/png" href="./favicon.png">
 <style>
 * {
@@ -78,7 +147,8 @@ body {
 /*local*/
 @font-face {
 font-family: "Love Light";
-src: url("./fonts/LoveLight-Regular.ttf") format("truetype");
+src: url("./fonts/LoveLight-Regular.ttf") format("truetype"),
+     url("https://raw.githubusercontent.com/pere000/mary/main/thelady/fonts/LoveLight-Regular.ttf") format("truetype");
 font-weight: normal;
 font-style: normal;
 }
@@ -649,7 +719,7 @@ main.container {
 
     let countries = [];
 
-    fetch("csv/countries.csv")
+    fetchAppFile("csv/countries.csv")
         .then(response => {
             if (!response.ok) {
                 throw new Error("Cannot load countries.csv");
@@ -751,6 +821,7 @@ main.container {
 <div style='background-color:#BF9903;margin:5px 0 5px 0;padding:5px 5px 5px 5px;border-radius: 15px;'>
     <div class="buttons">
         <button id="loadBtn">LOAD</button>
+        <button id="localAudioPickerBtn" type="button" hidden>LOCAL AUDIO FILES</button>
         <button id="playBtn" style='background-color:navy;color:white;'><b>PLAY</b></button>
         <button id="stopBtn">STOP</button>
         <button id="openYoutubeBtn" style='display:none;' disabled>OPEN YOUTUBE</button>
@@ -855,10 +926,17 @@ main.container {
                 </div> <!--https://diaspora.psyco.fr/uploads/images/2353330d16f643e206ed.webp-->
             </a>
         </div>
-        <div style='text-align:left;padding-left:15px;' onclick="window.open('htm/howToUseThisResource.html', '_blank', 'noopener'); document.getElementById('urlFileName').value='csv/howToUse.csv'; loadAction();">
+        <div style='text-align:left;padding-left:15px;' onclick="openAppDocument('htm/howToUseThisResource.html'); document.getElementById('urlFileName').value='csv/howToUse.csv'; loadAction();">
             <img src='img/howToUseThisApp.png' style='width:65%;cursor:pointer;'>
             <div style='font weight:bold;color:maroon;padding-left:30px;'><i>To install the App, click the link above and follow the instructions.</i></div>
         </div>
+        <details style="margin:15px;color:maroon;">
+            <summary style="cursor:pointer;font-weight:bold;">Install and run this player</summary>
+            <p>Serve this page from localhost or your own HTTPS website. Built-in images and playlists use the server's copies when available and fall back to the public GitHub repository when missing. YouTube and embedded chat may not work when the file is opened directly.</p>
+            <p>For improved YouTube playlist titles and order, configure the optional <a href="https://github.com/pere000/mary/blob/main/thelady/youtube-playlist.php" target="_blank" rel="noopener">PHP backend</a> as described in the installation guide. Never put an API key in this HTML file or a public repository.</p>
+            <p>The backend is optional: without it, YouTube's embedded player supplies the playlist when possible. Some third-party playlists need CORS permission, and HTTP streams may be blocked on HTTPS websites.</p>
+            <p><a href="https://mary-git-791268611800.europe-southwest1.run.app/install.html#standalone-github" target="_blank" rel="noopener">Detailed standalone installation and API key instructions</a></p>
+        </details>
         <br>
 
 
@@ -950,7 +1028,7 @@ main.container {
 
 </div><!-- .page-layout -->
 <br>
-<div style="width:100%;text-align:left;padding:10px 0 20px 26.5%;cursor:pointer;color:maroon;font-weight:bold;font-size:25px;"><a href="htm/howToDo.html" target="_blank;" style="">Chat HowToDo</a> <br>LiberaChat site (Direct): <a href="https://web.libera.chat/##theLady" target="_blank">##theLady Chat</a> ~ <a href="https://diaspora.psyco.fr/tags/trondiasporapsycofr_1796434312311" target="_blank">Send your comments& messages</a></div>
+<div style="width:100%;text-align:left;padding:10px 0 20px 26.5%;cursor:pointer;color:maroon;font-weight:bold;font-size:25px;"><a href="htm/howToDo.html" target="_blank;" style="">Chat HowToDo</a> <br>LiberaChat site (Direct): <a href="https://web.libera.chat/##theLady" target="_blank" rel="noopener">##theLady Chat</a> ~ <a href="https://diaspora.psyco.fr/tags/trondiasporapsycofr_1796434312311" target="_blank">Send your comments& messages</a><br><span style="font-size:16px;">If the embedded chat is blocked, use the direct chat link above.</span></div>
 <div id="local-irc" style="display: block;text-align:center;">
 
     <iframe
@@ -1466,7 +1544,8 @@ function message(text, type="info") {
 function isLocalServer() {
     return location.hostname === "localhost" ||
            location.hostname === "127.0.0.1" ||
-           location.hostname === "::1";
+           location.hostname === "::1" ||
+           location.hostname === "[::1]";
 }
 
 function isBlockedRemoteHTTP(value) {
@@ -3195,6 +3274,11 @@ const YOUTUBE_PLAYLIST_MAX_ITEMS = 200;
 /* Playlist order from the same-origin backend (cached in localStorage). */
 async function fetchYouTubePlaylistItems(listId) {
 
+    if (location.protocol === "file:") {
+        message("YouTube playlist lookup needs a server; using the embedded player.", "info");
+        return null;
+    }
+
     const cacheKey = `TACE_YT_PL_${listId}`;
 
     try {
@@ -3214,7 +3298,7 @@ async function fetchYouTubePlaylistItems(listId) {
         while (items.length < YOUTUBE_PLAYLIST_MAX_ITEMS && pages < 10) {
             pages++;
 
-            const url = new URL("youtube-playlist.php", document.baseURI);
+            const url = new URL("youtube-playlist.php", window.location.href);
             url.searchParams.set("playlist", listId);
             if (pageToken) {
                 url.searchParams.set("page", pageToken);
@@ -4214,6 +4298,10 @@ function youtubeErrorMessage(code) {
 
 function isAudio(value) {
 
+    if (isLocalServer() && value.startsWith(new URL("local-audio.php", window.location.href).href + "?")) {
+        return true;
+    }
+
     const v =
         value
             .split("?")[0]
@@ -4475,8 +4563,9 @@ async function loadRadioPlaylist(
     const text =
         await response.text();
 
+    const playlistURL = response.url?.startsWith(APP_GITHUB_ROOT) ? response.url : url;
     const parsedRecords =
-        parseRadioPlaylist(text, url, url);
+        parseRadioPlaylist(text, url, playlistURL);
 
     /*
         Resolve relative playlist entries against the playlist URL.
@@ -4494,7 +4583,7 @@ async function loadRadioPlaylist(
                     entryURL =
                         new URL(
                             entryURL,
-                            url
+                            playlistURL
                         ).href;
                 }
 
@@ -4731,6 +4820,129 @@ const RECORDING_RAM_LIMIT = 64 * 1024 * 1024;
 const RECORDING_MAX_BYTES = 256 * 1024 * 1024;
 let recordingDatabasePromise = null;
 let unsavedRecording = null;
+let localRadioRecording = null;
+
+async function localRecordingRequest(action, data = {}) {
+    const response = await fetch(new URL("radio-record.php", window.location.href), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Lady-Recording": "1" },
+        body: JSON.stringify({ action, ...data })
+    });
+    const text = await response.text();
+    let result;
+    try {
+        result = JSON.parse(text);
+    } catch (error) {
+        throw new Error(`The local recording helper did not return JSON (HTTP ${response.status}); check that PHP is running and radio-record.php is beside this page.`);
+    }
+    if (!response.ok) throw new Error(result.error || `Recording server returned HTTP ${response.status}`);
+    return result;
+}
+
+async function stopLocalRadioRecording() {
+    const recording = localRadioRecording;
+    if (!recording || recording.stopping) return;
+    recording.stopRequested = true;
+    if (!recording.id) return;
+    recording.stopping = true;
+    recordSongBtn.disabled = true;
+    try {
+        await localRecordingRequest("stop", { id: recording.id });
+        recordingStatus.textContent = "Stopping FFmpeg and saving the MP3...";
+        monitorLocalRadioRecording(recording);
+    } catch (error) {
+        recording.stopping = false;
+        console.error("Could not stop local recording:", error);
+        recordingStatus.textContent = `Could not stop recording: ${error.message}. Click STOP AND SAVE RECORDING to retry.`;
+        message(recordingStatus.textContent, "error");
+    } finally {
+        recordSongBtn.disabled = false;
+    }
+}
+
+async function monitorLocalRadioRecording(recording) {
+    if (recording.monitoring) return;
+    recording.monitoring = true;
+    try {
+      while (localRadioRecording === recording) {
+        await new Promise(resolve => setTimeout(resolve, 2000));
+        if (localRadioRecording !== recording) return;
+        try {
+            const result = await localRecordingRequest("status", { id: recording.id });
+            if (result.status === "saved" || result.status === "error") {
+                localRadioRecording = null;
+                try { sessionStorage.removeItem("lady-local-radio-recording"); }
+                catch (error) { console.error("Could not clear recording session:", error); }
+                recordSongBtn.textContent = "RECORD RADIO";
+                recordingStatus.textContent = result.status === "saved"
+                    ? `Recording saved in the player folder: ${result.filename}`
+                    : `Recording failed: ${result.error}${result.filename ? ` A partial file may remain: ${result.filename}` : ""}`;
+                if (result.status === "error") message(recordingStatus.textContent, "error");
+                return;
+            }
+        } catch (error) {
+            console.error("Could not check recording:", error);
+            recordingStatus.textContent = `Cannot check recording: ${error.message}. Click STOP AND SAVE RECORDING to retry stopping it.`;
+            message(recordingStatus.textContent, "error");
+            return;
+        }
+      }
+    } finally {
+        recording.monitoring = false;
+    }
+}
+
+async function startLocalRadioRecording(url, controller) {
+    if (!isLocalServer()) {
+        throw new Error("AAC-to-MP3 recording requires the localhost PHP server and FFmpeg");
+    }
+    const recording = { id: null, stopRequested: false, stopping: false };
+    localRadioRecording = recording;
+    try {
+        const result = await localRecordingRequest("start", { url });
+        recording.id = result.id;
+        try {
+            sessionStorage.setItem("lady-local-radio-recording", JSON.stringify({ id: result.id, filename: result.filename }));
+        } catch (error) {
+            console.error("Could not save recording session:", error);
+            message("Recording started, but this tab cannot restore its status after a reload.", "error");
+        }
+        recordSongBtn.textContent = "STOP AND SAVE RECORDING";
+        recordingStatus.textContent = `Recording to the player folder: ${result.filename}. Keep this tab open.`;
+        monitorLocalRadioRecording(recording);
+        if (controller.signal.aborted || recording.stopRequested || state.currentUrl !== url || audio.paused) {
+            await stopLocalRadioRecording();
+        }
+    } catch (error) {
+        localRadioRecording = null;
+        throw error;
+    }
+}
+
+window.addEventListener("pagehide", () => {
+    if (!localRadioRecording?.id) return;
+    fetch(new URL("radio-record.php", window.location.href), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Lady-Recording": "1" },
+        body: JSON.stringify({ action: "stop", id: localRadioRecording.id }),
+        keepalive: true
+    }).catch(error => console.error("Could not stop recording on page close:", error));
+});
+
+try {
+    const pendingLocalRecording = sessionStorage.getItem("lady-local-radio-recording");
+    if (pendingLocalRecording) {
+        const saved = JSON.parse(pendingLocalRecording);
+        if (!/^[a-f0-9]{64}$/.test(saved.id)) throw new Error("Invalid recording session ID");
+        localRadioRecording = { id: saved.id, stopRequested: false, stopping: false };
+        recordSongBtn.textContent = "STOP AND SAVE RECORDING";
+        recordingStatus.textContent = `Checking recording: ${saved.filename}`;
+        monitorLocalRadioRecording(localRadioRecording);
+    }
+} catch (error) {
+    console.error("Could not restore recording session:", error);
+    message("Could not restore the previous local recording status.", "error");
+}
 
 function openRecordingDatabase() {
     if (!recordingDatabasePromise) {
@@ -4857,6 +5069,7 @@ async function prepareRecordingPart(recording, reason) {
                     : " Save the file, then confirm it is saved to clear stored audio and resume storage. Recording continues in RAM (64 MB maximum).")
             );
             recording.partReady = true;
+            if (finalPart) recordSongBtn.textContent = "RECORD RADIO";
             link.click();
         }
         const confirm = document.createElement("button");
@@ -5051,6 +5264,24 @@ async function captureRadioStream(recording, reader) {
 }
 
 recordSongBtn.addEventListener("click", async () => {
+    if (localRadioRecording) {
+        await stopLocalRadioRecording();
+        return;
+    }
+    if (unsavedRecording?.partReady && songRecording !== unsavedRecording) {
+        if (!window.confirm("Start a new recording? Make sure the previous recording file is saved: its temporary data will be cleared.")) return;
+        const previous = unsavedRecording;
+        try {
+            await recordingTransaction(previous.database, "readwrite", store =>
+                store.delete(recordingRange(previous))
+            );
+        } catch (error) {
+            console.error("Could not clear previous recording:", error);
+            recordingStatus.textContent = `Could not clear the previous recording: ${error.message}`;
+            return;
+        }
+        unsavedRecording = null;
+    }
     if (unsavedRecording) {
         finishSongRecording("Retrying recording download.", true);
         return;
@@ -5062,7 +5293,7 @@ recordSongBtn.addEventListener("click", async () => {
 
     const url = state.currentUrl;
     if (audio.paused || !isHTTP(url) || isYouTube(url)) {
-        const explanation = "Recording did not start: play a direct MP3 or FLAC radio stream first. YouTube is not supported.";
+        const explanation = "Recording did not start: play a direct MP3, FLAC or AAC radio stream first. YouTube is not supported.";
         recordingStatus.textContent = explanation;
         message(explanation, "error");
         return;
@@ -5073,13 +5304,19 @@ recordSongBtn.addEventListener("click", async () => {
     recordSongBtn.disabled = true;
     recordingStatus.textContent = "Connecting to recording stream...";
     try {
-        const database = await openRecordingDatabase();
-        const limit = await recordingStorageLimit();
-        if (controller.signal.aborted) return;
         const response = await fetch(url, { signal: controller.signal });
         if (!response.ok) throw new Error(`Stream HTTP error ${response.status}`);
         const contentType = (response.headers.get("content-type") || "")
             .split(";")[0].trim().toLowerCase();
+        if (["audio/aac", "audio/aacp", "audio/x-aac"].includes(contentType)) {
+            if (response.body) await response.body.cancel();
+            if (controller.signal.aborted) return;
+            await startLocalRadioRecording(url, controller);
+            return;
+        }
+        const database = await openRecordingDatabase();
+        const limit = await recordingStorageLimit();
+        if (controller.signal.aborted) return;
         if (!response.body) throw new Error("The browser cannot read this stream.");
         const reader = response.body.getReader();
         const format = await readRecordingHeader(reader, contentType);
@@ -5133,6 +5370,7 @@ recordSongBtn.addEventListener("click", async () => {
 
 function stopMetadataMonitor() {
 
+    if (localRadioRecording) stopLocalRadioRecording();
     if (recordingStartupController) {
         recordingStartupController.abort();
         recordingStatus.textContent = "Recording not started: playback or station changed.";
@@ -5774,6 +6012,8 @@ async function loadCSVIntoSecondary(url, requestedIndex = 0) {
         throw new Error("CSV is empty.");
     }
 
+    registerPublicPlaylistEntries(response, records);
+
     youtubePlaylistGeneration++;
 
     const selectedIndex = Math.min(
@@ -6144,7 +6384,58 @@ async function playRecord(record, userInitiated = false, playNestedCSV = userIni
 function isLocalServer() {
   return location.hostname === "localhost" ||
          location.hostname === "127.0.0.1" ||
-         location.hostname === "::1";
+         location.hostname === "::1" ||
+         location.hostname === "[::1]";
+}
+
+let publicRepositoryPaths;
+async function builtInPlaylistFallback(target) {
+    const pageDirectory = new URL(".", window.location.href);
+    if (target.origin !== pageDirectory.origin || !target.pathname.startsWith(pageDirectory.pathname)) return null;
+    let path;
+    try {
+        path = decodeURIComponent(target.pathname.slice(pageDirectory.pathname.length));
+    } catch (error) {
+        throw new Error(`Invalid built-in playlist path: ${error.message}`);
+    }
+    if (!builtInPlaylists.has(path)) {
+        if (!publicRepositoryPaths) {
+            publicRepositoryPaths = fetch("https://api.github.com/repos/pere000/mary/git/trees/main?recursive=1", { credentials: "omit" })
+                .then(response => {
+                    if (!response.ok) throw new Error(`Repository inventory HTTP ${response.status}`);
+                    return response.json();
+                })
+                .then(result => {
+                    if (!Array.isArray(result.tree) || result.truncated) {
+                        throw new Error("The public repository inventory is incomplete.");
+                    }
+                    return new Set(result.tree
+                        .filter(item => item.type === "blob" && item.path.startsWith("thelady/"))
+                        .map(item => item.path.slice("thelady/".length)));
+                })
+                .catch(error => {
+                    console.warn("Could not check the public repository inventory:", error);
+                    return new Set();
+                });
+        }
+        if (!(await publicRepositoryPaths).has(path)) return null;
+    }
+    return new URL(path, APP_GITHUB_ROOT).href;
+}
+
+function registerPublicPlaylistEntries(response, records) {
+    if (!response.url?.startsWith(APP_GITHUB_ROOT)) return;
+    for (const record of records) {
+        const value = record.urlFileName;
+        if (/^(?:[a-z][a-z0-9+.-]*:|\/|\\)/i.test(value)) continue;
+        const target = new URL(value, APP_GITHUB_ROOT);
+        if (!target.href.startsWith(APP_GITHUB_ROOT)) continue;
+        if (isCSV(value) || isRadioPlaylist(value)) {
+            builtInPlaylists.add(decodeURIComponent(target.pathname.slice(new URL(APP_GITHUB_ROOT).pathname.length)));
+        } else {
+            record.urlFileName = target.href;
+        }
+    }
 }
 
 async function fetchPlaylist(url) {
@@ -6193,13 +6484,14 @@ async function fetchPlaylist(url) {
 
     if (
         isLocalServer() &&
-        !sameOrigin
+        !sameOrigin &&
+        target.origin !== "https://raw.githubusercontent.com"
     ) {
 
         const proxyURL =
             new URL(
                 "tace-fetch.php",
-                document.baseURI
+                window.location.href
             );
 
         proxyURL.searchParams.set(
@@ -6215,12 +6507,20 @@ async function fetchPlaylist(url) {
         );
     }
 
-    return fetch(
-        requestURL,
-        {
-            cache: "no-store"
-        }
-    );
+    let response;
+    try {
+        response = await fetch(requestURL, { cache: "no-store" });
+    } catch (error) {
+        const fallback = await builtInPlaylistFallback(target);
+        if (!fallback) throw error;
+        console.warn("Could not load the built-in playlist from this server:", error);
+        return fetch(fallback, { cache: "no-store" });
+    }
+    if (response.status === 404 || response.status === 410) {
+        const fallback = await builtInPlaylistFallback(target);
+        if (fallback) return fetch(fallback, { cache: "no-store" });
+    }
+    return response;
 }
 
 async function loadCSV(
@@ -6316,6 +6616,8 @@ async function loadCSV(
             "CSV is empty."
         );
     }
+
+    registerPublicPlaylistEntries(response, records);
 
     state.sourceType =
         "csv";
@@ -6488,6 +6790,48 @@ async function resolveDirectYouTubeMetadata(record) {
 
     return record;
 }
+
+
+/* =========================================================
+   LOCAL AUDIO PICKER
+   ========================================================= */
+
+const localAudioPickerBtn = document.getElementById("localAudioPickerBtn");
+localAudioPickerBtn.hidden = !isLocalServer();
+if (isLocalServer()) {
+    recordingStatus.textContent = "Record MP3 or FLAC radio streams, or convert AAC to MP3 using the local PHP server and FFmpeg.";
+}
+localAudioPickerBtn.addEventListener("click", async () => {
+    if (!isLocalServer()) {
+        message("Local audio browsing requires the localhost PHP server.", "error");
+        return;
+    }
+    localAudioPickerBtn.disabled = true;
+    try {
+        const response = await fetch(new URL("local-audio.php", window.location.href), {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Lady-Local-Audio": "1" },
+            body: "{}"
+        });
+        const contentType = response.headers.get("content-type") || "";
+        if (!contentType.includes("application/json")) {
+            throw new Error(`The local file helper is missing or PHP is not running (HTTP ${response.status}).`);
+        }
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
+        if (result.cancelled) return;
+        if (!/^[a-f0-9]{32}$/.test(result.id)) throw new Error("The local file helper returned an invalid link.");
+        const url = new URL("local-audio.php", window.location.href);
+        url.searchParams.set("id", result.id);
+        urlFileName.value = url.href;
+        await loadAction();
+    } catch (error) {
+        console.error("Could not select local audio:", error);
+        message(`Could not select local audio: ${error.message}`, "error");
+    } finally {
+        localAudioPickerBtn.disabled = false;
+    }
+});
 
 
 /* =========================================================
@@ -6986,6 +7330,8 @@ function chooseLocalFile() {
                             state.previousUrl =
                                 file.name;
 
+                            fillRecordFields(record);
+
                             audio.src =
                                 objectURL;
 
@@ -7059,6 +7405,20 @@ async function playAction() {
 
         if (!userValue) {
             await loadCSV(DEFAULT_PLAYLIST_URL, true, true, true);
+            return;
+        }
+
+        if (
+            state.sourceType === "single" &&
+            state.currentUrl === userValue &&
+            state.series[state.index]?.urlFileName === userValue &&
+            audio.src.startsWith("blob:")
+        ) {
+            await audio.play();
+            state.playing = true;
+            state.paused = false;
+            message("Playback resumed.", "success");
+            updateDebug();
             return;
         }
 

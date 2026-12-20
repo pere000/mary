@@ -52,6 +52,73 @@ test("standalone copy fetches GitHub playlists directly and uses the local proxy
     assert.equal(proxy.searchParams.get("url"), "https://example.com/stations.pls");
 });
 
+test("merged player falls back only for missing public built-in playlists", async () => {
+    const start = player.lastIndexOf("function isLocalServer()", player.indexOf("async function fetchPlaylist("));
+    const end = player.indexOf("async function loadCSV(", start);
+    assert.ok(start >= 0 && end > start);
+    const requests = [];
+    const base = "http://localhost:8080/thelady/music.html";
+    const github = "https://raw.githubusercontent.com/pere000/mary/main/thelady/";
+    let localStatus = 200;
+    const context = {
+        URL,
+        APP_GITHUB_ROOT: github,
+        builtInPlaylists: new Set(["csv/a01songs.csv"]),
+        document: { baseURI: base },
+        location: { hostname: "localhost" },
+        window: { location: { origin: "http://localhost:8080", href: base } },
+        cacheBustedURL: url => url,
+        serverURL: url => new URL(url, base).href,
+        isCSV: value => value.endsWith(".csv"),
+        isRadioPlaylist: value => value.endsWith(".m3u"),
+        console,
+        fetch: async url => {
+            requests.push(String(url));
+            if (url === "https://api.github.com/repos/pere000/mary/git/trees/main?recursive=1") {
+                return { status: 200, ok: true, json: async () => ({
+                    truncated: false, tree: [{ type: "blob", path: "thelady/csv/France.csv" }]
+                }) };
+            }
+            if (url.startsWith(github)) return { status: 200, ok: true, url };
+            return { status: localStatus, ok: localStatus === 200, url };
+        }
+    };
+    vm.createContext(context);
+    vm.runInContext(player.slice(start, end), context);
+
+    await context.fetchPlaylist("csv/a01songs.csv");
+    assert.deepEqual(requests.splice(0), ["http://localhost:8080/thelady/csv/a01songs.csv"]);
+    localStatus = 404;
+    await context.fetchPlaylist("csv/a01songs.csv?secret=private");
+    assert.deepEqual(requests.splice(0), [
+        "http://localhost:8080/thelady/csv/a01songs.csv?secret=private",
+        `${github}csv/a01songs.csv`
+    ]);
+    assert.equal((await context.fetchPlaylist("csv/private.csv?secret=private")).status, 404);
+    assert.deepEqual(requests.splice(0), [
+        "http://localhost:8080/thelady/csv/private.csv?secret=private",
+        "https://api.github.com/repos/pere000/mary/git/trees/main?recursive=1"
+    ]);
+    await context.fetchPlaylist("csv/France.csv");
+    assert.deepEqual(requests.splice(0), [
+        "http://localhost:8080/thelady/csv/France.csv", `${github}csv/France.csv`
+    ]);
+    localStatus = 403;
+    assert.equal((await context.fetchPlaylist("csv/a01songs.csv")).status, 403);
+    assert.deepEqual(requests.splice(0), ["http://localhost:8080/thelady/csv/a01songs.csv"]);
+
+    const records = [
+        { urlFileName: "csv/nested.csv" },
+        { urlFileName: "audio/public.mp3" },
+        { urlFileName: "https://example.com/live" }
+    ];
+    context.registerPublicPlaylistEntries({ url: `${github}csv/a01songs.csv` }, records);
+    assert.ok(context.builtInPlaylists.has("csv/nested.csv"));
+    assert.equal(records[0].urlFileName, "csv/nested.csv");
+    assert.equal(records[1].urlFileName, `${github}audio/public.mp3`);
+    assert.equal(records[2].urlFileName, "https://example.com/live");
+});
+
 test("PLS entries preserve numerical order, titles and URLs containing equals signs", () => {
     const parser = createParser();
     const records = parser.parseRadioPlaylist(

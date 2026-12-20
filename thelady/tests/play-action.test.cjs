@@ -184,3 +184,91 @@ test("cancelling the playback prompt clears the URL without discarding the playl
         }
     }
 });
+
+test("local audio selection shows its filename and PLAY keeps the selected file", async () => {
+    const source = readFileSync(join(__dirname, "../music-githubPlus.html"), "utf8");
+    const chooserStart = source.indexOf("function chooseLocalFile() {");
+    const chooserEnd = source.indexOf("/* =========================================================\n   PLAY BUTTON", chooserStart);
+    const fieldsStart = source.indexOf("function fillRecordFields(record) {");
+    const fieldsEnd = source.indexOf("function updateSourceType(record)", fieldsStart);
+    const playStart = source.indexOf("async function playAction() {");
+    const playEnd = source.indexOf("/* =========================================================\n   PAUSE", playStart);
+    assert.ok(chooserStart >= 0 && chooserEnd > chooserStart && fieldsStart >= 0 && fieldsEnd > fieldsStart && playStart >= 0 && playEnd > playStart);
+
+    for (const autoplay of [false, true]) {
+        const { context, calls } = createPlayer("previous.mp3");
+        context.author.value = "Artist";
+        context.title.value = "Title";
+        const input = {
+            files: [{ name: "radio.mp3" }],
+            click() { queueMicrotask(() => this.onchange()); }
+        };
+        Object.assign(context, {
+            document: { createElement: () => input },
+            URL: { createObjectURL: () => "blob:local-radio" },
+            audio: {
+                src: "",
+                load() {},
+                play: async () => calls.push(["resume"])
+            },
+            autoplayCheckbox: { checked: autoplay },
+            isRadioPlaylist: () => false,
+            updateSourceType() {}
+        });
+        vm.runInContext(source.slice(fieldsStart, fieldsEnd) + source.slice(chooserStart, chooserEnd) + source.slice(playStart, playEnd), context);
+        await context.chooseLocalFile();
+        assert.equal(context.urlFileName.value, "radio.mp3");
+        assert.equal(context.audio.src, "blob:local-radio");
+        calls.length = 0;
+        await context.playAction();
+        assert.deepEqual(calls[0], ["resume"]);
+        assert.equal(context.audio.src, "blob:local-radio");
+
+        calls.length = 0;
+        context.urlFileName.value = "different.mp3";
+        await context.playAction();
+        assert.deepEqual(calls[0], ["play", "different.mp3", true]);
+    }
+});
+
+test("the Plus player treats localhost helper links as audio despite its remote base URL", () => {
+    const source = readFileSync(join(__dirname, "../music-githubPlus.html"), "utf8");
+    const start = source.indexOf("function isAudio(value) {");
+    const end = source.indexOf("/* =========================================================\n   SERVER URL", start);
+    assert.ok(start >= 0 && end > start);
+    const context = {
+        URL,
+        window: { location: { href: "http://localhost:8000/music-githubPlus.html" } },
+        document: { baseURI: "https://raw.githubusercontent.com/pere000/mary/main/thelady/" },
+        AUDIO_EXTENSIONS: [".mp3"],
+        isLocalServer: () => true,
+        isHTTP: value => /^https?:/.test(value),
+        isYouTube: () => false,
+        isCSV: () => false,
+        isRadioPlaylist: () => false
+    };
+    vm.createContext(context);
+    vm.runInContext(source.slice(start, end), context);
+    assert.equal(context.isAudio("http://localhost:8000/local-audio.php?id=abc"), true);
+    assert.equal(context.isStream("http://localhost:8000/local-audio.php?id=abc"), false);
+    assert.equal(context.isStream("https://example.com/stream"), true);
+});
+
+test("the merged player exposes the local picker only on localhost", () => {
+    const start = player.indexOf('const localAudioPickerBtn =');
+    const end = player.indexOf("/* =========================================================\n   LOAD ACTION", start);
+    assert.ok(start >= 0 && end > start);
+    for (const local of [false, true]) {
+        const button = { addEventListener() {} };
+        const recordingStatus = { textContent: "Remote recording" };
+        const context = {
+            document: { getElementById: () => button },
+            recordingStatus,
+            isLocalServer: () => local
+        };
+        vm.createContext(context);
+        vm.runInContext(player.slice(start, end), context);
+        assert.equal(button.hidden, !local);
+        assert.equal(recordingStatus.textContent.includes("AAC"), local);
+    }
+});

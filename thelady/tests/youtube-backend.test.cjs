@@ -39,6 +39,8 @@ test("browser retrieves playlist pages from the same-origin backend", async () =
     const context = {
         URL,
         document: { baseURI: "https://example.test/thelady/music.html" },
+        location: { protocol: "https:" },
+        window: { location: { href: "https://example.test/thelady/music.html" } },
         localStorage: { getItem: () => null, setItem() {} },
         fetch: async url => {
             urls.push(new URL(url));
@@ -69,6 +71,8 @@ test("browser reports backend errors and falls back", async () => {
     const context = {
         URL,
         document: { baseURI: "https://example.test/thelady/music.html" },
+        location: { protocol: "https:" },
+        window: { location: { href: "https://example.test/thelady/music.html" } },
         localStorage: { getItem: () => null },
         fetch: async () => ({ ok: false, status: 503 }),
         console: { error() {} },
