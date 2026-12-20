@@ -187,13 +187,16 @@ test("cancelling the playback prompt clears the URL without discarding the playl
 
 test("local audio selection shows its filename and PLAY keeps the selected file", async () => {
     const source = readFileSync(join(__dirname, "../music-githubPlus.html"), "utf8");
-    const chooserStart = source.indexOf("function chooseLocalFile() {");
+    const chooserStart = source.indexOf("function chooseLocalFile(selectedFile");
     const chooserEnd = source.indexOf("/* =========================================================\n   PLAY BUTTON", chooserStart);
     const fieldsStart = source.indexOf("function fillRecordFields(record) {");
     const fieldsEnd = source.indexOf("function updateSourceType(record)", fieldsStart);
+    const defaultsStart = source.indexOf("function setAudioMetadataDefaults(");
+    const defaultsEnd = source.indexOf("function validate(record)", defaultsStart);
     const playStart = source.indexOf("async function playAction() {");
     const playEnd = source.indexOf("/* =========================================================\n   PAUSE", playStart);
-    assert.ok(chooserStart >= 0 && chooserEnd > chooserStart && fieldsStart >= 0 && fieldsEnd > fieldsStart && playStart >= 0 && playEnd > playStart);
+    assert.ok(chooserStart >= 0 && chooserEnd > chooserStart && fieldsStart >= 0 && fieldsEnd > fieldsStart &&
+        defaultsStart >= 0 && defaultsEnd > defaultsStart && playStart >= 0 && playEnd > playStart);
 
     for (const autoplay of [false, true]) {
         const { context, calls } = createPlayer("previous.mp3");
@@ -213,9 +216,16 @@ test("local audio selection shows its filename and PLAY keeps the selected file"
             },
             autoplayCheckbox: { checked: autoplay },
             isRadioPlaylist: () => false,
+            authorManuallyEdited: false,
+            titleManuallyEdited: false,
+            localFolderObjectURL: "",
+            localFolderMediaURL: "",
+            stopMetadataMonitor() {},
+            metadataText: {},
             updateSourceType() {}
         });
-        vm.runInContext(source.slice(fieldsStart, fieldsEnd) + source.slice(chooserStart, chooserEnd) + source.slice(playStart, playEnd), context);
+        vm.runInContext(source.slice(defaultsStart, defaultsEnd) + source.slice(fieldsStart, fieldsEnd) +
+            source.slice(chooserStart, chooserEnd) + source.slice(playStart, playEnd), context);
         await context.chooseLocalFile();
         assert.equal(context.urlFileName.value, "radio.mp3");
         assert.equal(context.audio.src, "blob:local-radio");

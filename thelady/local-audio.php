@@ -31,6 +31,37 @@ $types = [
     'oga' => 'audio/ogg', 'm4a' => 'audio/mp4', 'aac' => 'audio/aac',
     'flac' => 'audio/flac', 'webm' => 'audio/webm'
 ];
+$playlistTypes = [
+    'csv' => 'text/plain; charset=utf-8', 'm3u' => 'text/plain; charset=utf-8',
+    'm3u8' => 'text/plain; charset=utf-8', 'pls' => 'text/plain; charset=utf-8',
+    'xspf' => 'application/xspf+xml'
+];
+
+session_name('lady_local_audio');
+session_set_cookie_params(['httponly' => true, 'samesite' => 'Strict']);
+if (!session_start()) localAudioError(500, 'Could not open the local audio session.');
+
+function selectedFolder($id) {
+    if (!is_string($id) || !preg_match('/\A[a-f0-9]{32}\z/', $id)) {
+        localAudioError(400, 'Invalid selected folder.');
+    }
+    $folder = $_SESSION['audioFolders'][$id] ?? null;
+    if (!is_string($folder) || realpath($folder) !== $folder || !is_dir($folder) || !is_readable($folder)) {
+        localAudioError(404, 'The selected folder is no longer available.');
+    }
+    return $folder;
+}
+
+function selectedAudioPath($value, $homePrefix, $types) {
+    if (is_string($value)) return resolveAudioPath($value, $homePrefix, $types);
+    if (!is_array($value) || !isset($value['path']) || !is_string($value['path']) ||
+        realpath($value['path']) !== $value['path'] || !is_file($value['path']) ||
+        !is_readable($value['path']) ||
+        !isset($types[strtolower(pathinfo($value['path'], PATHINFO_EXTENSION))])) {
+        localAudioError(404, 'The selected audio file is no longer available.');
+    }
+    return $value['path'];
+}
 
 function resolveAudioPath($relative, $homePrefix, $types) {
     if (!is_string($relative) || $relative === '' || strlen($relative) > 4096 ||
@@ -78,11 +109,19 @@ if ($method === 'POST') {
     if (PHP_OS_FAMILY !== 'Linux' || !function_exists('proc_open')) {
         localAudioError(500, 'The local audio picker requires Linux, Zenity, and PHP proc_open.');
     }
-    $command = [
-        'zenity', '--file-selection', '--title=Choose an audio file from your home folder',
-        '--filename=' . $homePrefix,
-        '--file-filter=Audio files | *.mp3 *.MP3 *.wav *.WAV *.ogg *.OGG *.oga *.OGA *.m4a *.M4A *.aac *.AAC *.flac *.FLAC *.webm *.WEBM'
-    ];
+    $input = json_decode(file_get_contents('php://input'), true);
+    if (!is_array($input)) localAudioError(400, 'Invalid local file picker request.');
+    $action = $input['action'] ?? 'file';
+    if ($action !== 'folder' && $action !== 'file') localAudioError(400, 'Invalid local file picker action.');
+    $start = isset($input['folderId']) ? selectedFolder($input['folderId']) : __DIR__;
+    $command = ['zenity', '--file-selection',
+        $action === 'folder' ? '--title=Choose an audio folder' : '--title=Choose an audio file or playlist',
+        '--filename=' . rtrim($start, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR];
+    if ($action === 'folder') {
+        $command[] = '--directory';
+    } else {
+        $command[] = '--file-filter=Audio and playlists | *.mp3 *.MP3 *.wav *.WAV *.ogg *.OGG *.oga *.OGA *.m4a *.M4A *.aac *.AAC *.flac *.FLAC *.webm *.WEBM *.csv *.CSV *.m3u *.M3U *.m3u8 *.M3U8 *.pls *.PLS *.xspf *.XSPF';
+    }
     $process = proc_open($command, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
     if (!is_resource($process)) localAudioError(500, 'Could not start the Zenity file picker.');
     fclose($pipes[0]);
@@ -102,16 +141,33 @@ if ($method === 'POST') {
     }
     $selected = substr($selected, 0, -1);
     $resolved = realpath($selected);
-    if ($resolved === false || !str_starts_with($resolved, $homePrefix)) {
-        localAudioError(403, 'Choose an audio file inside your home folder.');
+    if ($resolved === false || !is_readable($resolved)) localAudioError(404, 'The selected item is not available.');
+    if ($action === 'folder') {
+        if (!is_dir($resolved)) localAudioError(400, 'The selected item is not a folder.');
+        $folderId = bin2hex(random_bytes(16));
+        $_SESSION['audioFolders'][$folderId] = $resolved;
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['folderId' => $folderId, 'folder' => basename($resolved)]);
+        exit;
     }
-    $relative = substr($resolved, strlen($homePrefix));
-    resolveAudioPath($relative, $homePrefix, $types);
+    if (!is_file($resolved)) localAudioError(400, 'The selected item is not a file.');
+    $extension = strtolower(pathinfo($resolved, PATHINFO_EXTENSION));
+    if (isset($playlistTypes[$extension])) {
+        if (filesize($resolved) > 10 * 1024 * 1024) localAudioError(413, 'The selected playlist is too large.');
+        $content = file_get_contents($resolved);
+        if ($content === false) localAudioError(500, 'Could not read the selected playlist.');
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['kind' => 'playlist', 'name' => basename($resolved), 'content' => $content]);
+        exit;
+    }
+    if (!isset($types[$extension])) localAudioError(400, 'The selected file is not a supported audio file or playlist.');
+    $value = str_starts_with($resolved, $homePrefix)
+        ? substr($resolved, strlen($homePrefix)) : ['path' => $resolved];
     [$lock, $links, $linksPath] = openAudioLinks($home);
-    $id = array_search($relative, $links, true);
+    $id = array_search($value, $links, true);
     if ($id === false) {
         $id = bin2hex(random_bytes(16));
-        $links[$id] = $relative;
+        $links[$id] = $value;
         $json = json_encode($links);
         if ($json === false) localAudioError(500, 'Could not encode the local audio link.');
         $temporary = tempnam(dirname($linksPath), 'audio-');
@@ -127,22 +183,38 @@ if ($method === 'POST') {
     flock($lock, LOCK_UN);
     fclose($lock);
     header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['id' => $id, 'name' => basename($resolved)]);
+    echo json_encode(['id' => $id, 'name' => basename($resolved), 'folder' => basename(dirname($resolved))]);
     exit;
 }
 
 if ($method !== 'GET' && $method !== 'HEAD') localAudioError(405, 'Unsupported request.');
-$id = $_GET['id'] ?? '';
-if (!is_string($id) || !preg_match('/\A[a-f0-9]{32}\z/', $id)) {
-    localAudioError(400, 'Invalid local audio link.');
+if (isset($_GET['folder'])) {
+    $folder = selectedFolder($_GET['folder']);
+    $relative = $_GET['path'] ?? '';
+    if (!is_string($relative) || $relative === '' || strlen($relative) > 4096 ||
+        str_contains($relative, "\0") || str_starts_with($relative, '/') ||
+        preg_match('~(?:\A|/)\.{1,2}(?:/|\z)~', $relative)) {
+        localAudioError(400, 'Invalid selected-folder path.');
+    }
+    $path = realpath(rtrim($folder, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . $relative);
+    if ($path === false || !str_starts_with($path, rtrim($folder, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR) ||
+        !is_file($path) || !is_readable($path)) localAudioError(404, 'File not found in the selected folder.');
+} else {
+    $id = $_GET['id'] ?? '';
+    if (!is_string($id) || !preg_match('/\A[a-f0-9]{32}\z/', $id)) {
+        localAudioError(400, 'Invalid local audio link.');
+    }
+    [$linksFile, $links] = openAudioLinks($home);
+    $value = $links[$id] ?? null;
+    flock($linksFile, LOCK_UN);
+    fclose($linksFile);
+    if ($value === null) localAudioError(404, 'This local audio link is not known on this computer.');
+    $path = selectedAudioPath($value, $homePrefix, $types);
 }
-[$linksFile, $links] = openAudioLinks($home);
-$relative = $links[$id] ?? null;
-flock($linksFile, LOCK_UN);
-fclose($linksFile);
-if (!is_string($relative)) localAudioError(404, 'This local audio link is not known on this computer.');
-$path = resolveAudioPath($relative, $homePrefix, $types);
 $extension = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+$contentTypes = $types + $playlistTypes;
+if (!isset($contentTypes[$extension])) localAudioError(404, 'Unsupported selected file type.');
+session_write_close();
 $file = fopen($path, 'rb');
 if ($file === false) localAudioError(500, 'Could not open the audio file.');
 $stat = fstat($file);
@@ -176,7 +248,7 @@ if (isset($_SERVER['HTTP_RANGE'])) {
     http_response_code(206);
     header("Content-Range: bytes $start-$end/$size");
 }
-header('Content-Type: ' . $types[$extension]);
+header('Content-Type: ' . $contentTypes[$extension]);
 header('Accept-Ranges: bytes');
 header('Content-Length: ' . max(0, $end - $start + 1));
 if ($method === 'GET') {
