@@ -4993,6 +4993,7 @@ async function prepareRecordingPart(recording, reason) {
                     : " Save the file, then confirm it is saved to clear stored audio and resume storage. Recording continues in RAM (64 MB maximum).")
             );
             recording.partReady = true;
+            if (finalPart) recordSongBtn.textContent = "RECORD RADIO";
             link.click();
         }
         const confirm = document.createElement("button");
@@ -5190,6 +5191,20 @@ recordSongBtn.addEventListener("click", async () => {
     if (localRadioRecording) {
         await stopLocalRadioRecording();
         return;
+    }
+    if (unsavedRecording?.partReady && songRecording !== unsavedRecording) {
+        if (!window.confirm("Start a new recording? Make sure the previous recording file is saved: its temporary data will be cleared.")) return;
+        const previous = unsavedRecording;
+        try {
+            await recordingTransaction(previous.database, "readwrite", store =>
+                store.delete(recordingRange(previous))
+            );
+        } catch (error) {
+            console.error("Could not clear previous recording:", error);
+            recordingStatus.textContent = `Could not clear the previous recording: ${error.message}`;
+            return;
+        }
+        unsavedRecording = null;
     }
     if (unsavedRecording) {
         finishSongRecording("Retrying recording download.", true);
