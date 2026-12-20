@@ -823,7 +823,7 @@ main.container {
     <strong>Now Playing:</strong>
     <span id="nowPlayingText">Nothing</span>
     <div id="metadata">Station metadata: waiting</div>
-    <div id="recordingStatus" role="status" aria-live="polite">Record MP3 or FLAC radio streams, or convert AAC to MP3 using the local PHP server and FFmpeg.</div>
+    <div id="recordingStatus" role="status" aria-live="polite">Record an accessible MP3 or FLAC radio stream manually.</div>
 </div>
 
 <div id="message">
@@ -860,13 +860,6 @@ main.container {
             <img src='img/howToUseThisApp.png' style='width:65%;cursor:pointer;'>
             <div style='font weight:bold;color:maroon;padding-left:30px;'><i>To install the App, click the link above and follow the instructions.</i></div>
         </div>
-        <details style="margin:15px;color:maroon;">
-            <summary style="cursor:pointer;font-weight:bold;">Install this standalone copy</summary>
-            <p>Save this HTML file and serve it from localhost, or upload it to your own HTTPS website. Images and playlists still come from the public GitHub repository, so internet access is required. YouTube and embedded chat may not work when the file is opened directly.</p>
-            <p>For improved YouTube playlist titles and order, place <a href="https://github.com/pere000/mary/blob/main/thelady/youtube-playlist.php" target="_blank" rel="noopener">youtube-playlist.php</a> beside this file on a PHP-capable server. Enable the YouTube Data API and set <code>YOUTUBE_API_KEY</code> in the server's PHP environment. Never put the key in this HTML file or a public repository.</p>
-            <p>The backend is optional: without it, YouTube's embedded player supplies the playlist when possible. Some third-party playlists need CORS permission, and HTTP streams may be blocked on HTTPS websites.</p>
-            <p><a href="https://mary-git-791268611800.europe-southwest1.run.app/install.html#standalone-github" target="_blank" rel="noopener">Detailed standalone installation and API key instructions</a></p>
-        </details>
         <br>
 
 
@@ -4744,129 +4737,6 @@ const RECORDING_RAM_LIMIT = 64 * 1024 * 1024;
 const RECORDING_MAX_BYTES = 256 * 1024 * 1024;
 let recordingDatabasePromise = null;
 let unsavedRecording = null;
-let localRadioRecording = null;
-
-async function localRecordingRequest(action, data = {}) {
-    const response = await fetch(new URL("radio-record.php", window.location.href), {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Lady-Recording": "1" },
-        body: JSON.stringify({ action, ...data })
-    });
-    const text = await response.text();
-    let result;
-    try {
-        result = JSON.parse(text);
-    } catch (error) {
-        throw new Error(`The local recording helper did not return JSON (HTTP ${response.status}); check that PHP is running and radio-record.php is beside this page.`);
-    }
-    if (!response.ok) throw new Error(result.error || `Recording server returned HTTP ${response.status}`);
-    return result;
-}
-
-async function stopLocalRadioRecording() {
-    const recording = localRadioRecording;
-    if (!recording || recording.stopping) return;
-    recording.stopRequested = true;
-    if (!recording.id) return;
-    recording.stopping = true;
-    recordSongBtn.disabled = true;
-    try {
-        await localRecordingRequest("stop", { id: recording.id });
-        recordingStatus.textContent = "Stopping FFmpeg and saving the MP3...";
-        monitorLocalRadioRecording(recording);
-    } catch (error) {
-        recording.stopping = false;
-        console.error("Could not stop local recording:", error);
-        recordingStatus.textContent = `Could not stop recording: ${error.message}. Click STOP AND SAVE RECORDING to retry.`;
-        message(recordingStatus.textContent, "error");
-    } finally {
-        recordSongBtn.disabled = false;
-    }
-}
-
-async function monitorLocalRadioRecording(recording) {
-    if (recording.monitoring) return;
-    recording.monitoring = true;
-    try {
-      while (localRadioRecording === recording) {
-        await new Promise(resolve => setTimeout(resolve, 2000));
-        if (localRadioRecording !== recording) return;
-        try {
-            const result = await localRecordingRequest("status", { id: recording.id });
-            if (result.status === "saved" || result.status === "error") {
-                localRadioRecording = null;
-                try { sessionStorage.removeItem("lady-local-radio-recording"); }
-                catch (error) { console.error("Could not clear recording session:", error); }
-                recordSongBtn.textContent = "RECORD RADIO";
-                recordingStatus.textContent = result.status === "saved"
-                    ? `Recording saved in the player folder: ${result.filename}`
-                    : `Recording failed: ${result.error}${result.filename ? ` A partial file may remain: ${result.filename}` : ""}`;
-                if (result.status === "error") message(recordingStatus.textContent, "error");
-                return;
-            }
-        } catch (error) {
-            console.error("Could not check recording:", error);
-            recordingStatus.textContent = `Cannot check recording: ${error.message}. Click STOP AND SAVE RECORDING to retry stopping it.`;
-            message(recordingStatus.textContent, "error");
-            return;
-        }
-      }
-    } finally {
-        recording.monitoring = false;
-    }
-}
-
-async function startLocalRadioRecording(url, controller) {
-    if (!isLocalServer()) {
-        throw new Error("AAC-to-MP3 recording requires the localhost PHP server and FFmpeg");
-    }
-    const recording = { id: null, stopRequested: false, stopping: false };
-    localRadioRecording = recording;
-    try {
-        const result = await localRecordingRequest("start", { url });
-        recording.id = result.id;
-        try {
-            sessionStorage.setItem("lady-local-radio-recording", JSON.stringify({ id: result.id, filename: result.filename }));
-        } catch (error) {
-            console.error("Could not save recording session:", error);
-            message("Recording started, but this tab cannot restore its status after a reload.", "error");
-        }
-        recordSongBtn.textContent = "STOP AND SAVE RECORDING";
-        recordingStatus.textContent = `Recording to the player folder: ${result.filename}. Keep this tab open.`;
-        monitorLocalRadioRecording(recording);
-        if (controller.signal.aborted || recording.stopRequested || state.currentUrl !== url || audio.paused) {
-            await stopLocalRadioRecording();
-        }
-    } catch (error) {
-        localRadioRecording = null;
-        throw error;
-    }
-}
-
-window.addEventListener("pagehide", () => {
-    if (!localRadioRecording?.id) return;
-    fetch(new URL("radio-record.php", window.location.href), {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Lady-Recording": "1" },
-        body: JSON.stringify({ action: "stop", id: localRadioRecording.id }),
-        keepalive: true
-    }).catch(error => console.error("Could not stop recording on page close:", error));
-});
-
-try {
-    const pendingLocalRecording = sessionStorage.getItem("lady-local-radio-recording");
-    if (pendingLocalRecording) {
-        const saved = JSON.parse(pendingLocalRecording);
-        if (!/^[a-f0-9]{64}$/.test(saved.id)) throw new Error("Invalid recording session ID");
-        localRadioRecording = { id: saved.id, stopRequested: false, stopping: false };
-        recordSongBtn.textContent = "STOP AND SAVE RECORDING";
-        recordingStatus.textContent = `Checking recording: ${saved.filename}`;
-        monitorLocalRadioRecording(localRadioRecording);
-    }
-} catch (error) {
-    console.error("Could not restore recording session:", error);
-    message("Could not restore the previous local recording status.", "error");
-}
 
 function openRecordingDatabase() {
     if (!recordingDatabasePromise) {
@@ -4993,7 +4863,6 @@ async function prepareRecordingPart(recording, reason) {
                     : " Save the file, then confirm it is saved to clear stored audio and resume storage. Recording continues in RAM (64 MB maximum).")
             );
             recording.partReady = true;
-            if (finalPart) recordSongBtn.textContent = "RECORD RADIO";
             link.click();
         }
         const confirm = document.createElement("button");
@@ -5188,24 +5057,6 @@ async function captureRadioStream(recording, reader) {
 }
 
 recordSongBtn.addEventListener("click", async () => {
-    if (localRadioRecording) {
-        await stopLocalRadioRecording();
-        return;
-    }
-    if (unsavedRecording?.partReady && songRecording !== unsavedRecording) {
-        if (!window.confirm("Start a new recording? Make sure the previous recording file is saved: its temporary data will be cleared.")) return;
-        const previous = unsavedRecording;
-        try {
-            await recordingTransaction(previous.database, "readwrite", store =>
-                store.delete(recordingRange(previous))
-            );
-        } catch (error) {
-            console.error("Could not clear previous recording:", error);
-            recordingStatus.textContent = `Could not clear the previous recording: ${error.message}`;
-            return;
-        }
-        unsavedRecording = null;
-    }
     if (unsavedRecording) {
         finishSongRecording("Retrying recording download.", true);
         return;
@@ -5217,7 +5068,7 @@ recordSongBtn.addEventListener("click", async () => {
 
     const url = state.currentUrl;
     if (audio.paused || !isHTTP(url) || isYouTube(url)) {
-        const explanation = "Recording did not start: play a direct MP3, FLAC or AAC radio stream first. YouTube is not supported.";
+        const explanation = "Recording did not start: play a direct MP3 or FLAC radio stream first. YouTube is not supported.";
         recordingStatus.textContent = explanation;
         message(explanation, "error");
         return;
@@ -5228,19 +5079,13 @@ recordSongBtn.addEventListener("click", async () => {
     recordSongBtn.disabled = true;
     recordingStatus.textContent = "Connecting to recording stream...";
     try {
+        const database = await openRecordingDatabase();
+        const limit = await recordingStorageLimit();
+        if (controller.signal.aborted) return;
         const response = await fetch(url, { signal: controller.signal });
         if (!response.ok) throw new Error(`Stream HTTP error ${response.status}`);
         const contentType = (response.headers.get("content-type") || "")
             .split(";")[0].trim().toLowerCase();
-        if (["audio/aac", "audio/aacp", "audio/x-aac"].includes(contentType)) {
-            if (response.body) await response.body.cancel();
-            if (controller.signal.aborted) return;
-            await startLocalRadioRecording(url, controller);
-            return;
-        }
-        const database = await openRecordingDatabase();
-        const limit = await recordingStorageLimit();
-        if (controller.signal.aborted) return;
         if (!response.body) throw new Error("The browser cannot read this stream.");
         const reader = response.body.getReader();
         const format = await readRecordingHeader(reader, contentType);
@@ -5294,7 +5139,6 @@ recordSongBtn.addEventListener("click", async () => {
 
 function stopMetadataMonitor() {
 
-    if (localRadioRecording) stopLocalRadioRecording();
     if (recordingStartupController) {
         recordingStartupController.abort();
         recordingStatus.textContent = "Recording not started: playback or station changed.";
@@ -9519,7 +9363,6 @@ if (autoplayCancelButton) {
 
         state.playing = false;
         state.paused = true;
-        urlFileName.value = "";
         message(
             "Playback cancelled. Application controls are available.",
             "info"
