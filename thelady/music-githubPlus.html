@@ -7382,10 +7382,11 @@ async function chooseFileFromFolder() {
         throw new Error("The audio file is outside the chosen folder. Choose its folder first.");
     }
     const path = relative?.join("/") || "";
-    return chooseLocalFile(file, path);
+    const displayPath = relative?.length ? [localAudioFolder.name, ...relative].join("/") : "";
+    return chooseLocalFile(file, path, displayPath);
 }
 
-function chooseLocalFile(selectedFile = null, selectedPath = "") {
+function chooseLocalFile(selectedFile = null, selectedPath = "", selectedTitle = "") {
 
     return new Promise(
         (resolve, reject) => {
@@ -7596,7 +7597,11 @@ function chooseLocalFile(selectedFile = null, selectedPath = "") {
                         else {
 
                             if (selectedPath) {
-                                const record = createDirectAudioRecord(selectedPath, true);
+                                const record = createDirectAudioRecord(selectedPath, !selectedTitle);
+                                if (selectedTitle && (!title.value.trim() ||
+                                    (!titleManuallyEdited && (state.currentUrl !== selectedPath || title.value.trim() === selectedPath)))) {
+                                    record.title = selectedTitle;
+                                }
                                 validate(record);
                                 state.sourceType = "single";
                                 state.series = [record];
