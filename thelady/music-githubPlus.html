@@ -820,16 +820,16 @@ main.container {
 
 <div style='background-color:#BF9903;margin:5px 0 5px 0;padding:5px 5px 5px 5px;border-radius: 15px;'>
     <div class="buttons">
-        <button id="localAudioFolderBtn" type="button">CHOOSE FOLDER</button>
-        <button id="loadBtn">LOAD</button>
-        <button id="localAudioPickerBtn" type="button" hidden>LOCAL AUDIO FILES</button>
         <button id="playBtn" style='background-color:navy;color:white;'><b>PLAY</b></button>
         <button id="stopBtn">STOP</button>
+        <button id="localAudioFolderBtn" type="button">CHOOSE MUSIC LIBRARY</button>
+        <button id="loadBtn">LOAD</button>
+        <button id="localAudioPickerBtn" type="button" hidden>LOCAL AUDIO FILES</button>
         <button id="openYoutubeBtn" style='display:none;' disabled>OPEN YOUTUBE</button>
         <button id='lyricBtn' style='display:none;'>SHOW LYRIC</button>
         <button id="saveBtn" style='background-color:navy;color:white;'>SAVE</button><label><input id="saveSongCheckbox" type="checkbox" style="width:auto">SONG</label>
         <button id="recordSongBtn" type="button">RECORD RADIO</button>
-        <button id="exportBtn">EXPORT PLAYLIST</button>
+        <button id="exportBtn">EXPORT PLAYLIST</button><label><input id="exportCSVCheckbox" type="checkbox" style="width:auto">CSV</label>
         <button id="deleteDbBtn">DELETE DB</button><br>
         <button id="repairDbBtn" style="display:none;background:#8b0000;color:navy;">REPAIR DB</button>
         <span id="dbVersionNote" style="display:none;font-size:11px;color:#555;margin-left:4px;">fG</span>
@@ -6883,11 +6883,11 @@ let localFolderMediaURL = "";
 let folderSelectionOffered = false;
 let chooseFromNewFolder = false;
 
-async function localAudioRequest(action, folderId = null) {
+async function localAudioRequest(action, folderId = null, extra = {}) {
     const response = await fetch(new URL("local-audio.php", window.location.href), {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Lady-Local-Audio": "1" },
-        body: JSON.stringify(folderId ? { action, folderId } : { action })
+        body: JSON.stringify(folderId ? { action, folderId, ...extra } : { action, ...extra })
     });
     if (!(response.headers.get("content-type") || "").includes("application/json")) {
         throw new Error(`The local file helper is missing or PHP is not running (HTTP ${response.status}).`);
@@ -6926,7 +6926,7 @@ function nativeAudioFolder(folderId, name, parts = []) {
 
 function offerFolderRecovery(text) {
     folderSelectionOffered = true;
-    message(`${text}\nChoose another folder with CHOOSE FOLDER, then click LOAD to pick a file.`, "error");
+    message(`${text}\nChoose another folder with CHOOSE MUSIC LIBRARY, then click LOAD to pick a file.`, "error");
 }
 
 function releaseFolderAudio() {
@@ -7317,6 +7317,7 @@ async function loadAction(preserveAudioFields = false) {
    ========================================================= */
 
 const localAudioPickerBtn = document.getElementById("localAudioPickerBtn");
+let lastLocalAudioDefaultTitle = "";
 localAudioPickerBtn.hidden = !isLocalServer();
 localAudioPickerBtn.addEventListener("click", selectReusableLocalAudio);
 
@@ -7340,15 +7341,24 @@ async function selectReusableLocalAudio() {
         }
         if (!/^[a-f0-9]{32}$/.test(result.id)) throw new Error("The local file helper returned an invalid link.");
         if (typeof result.name !== "string" || !result.name ||
-            typeof result.folder !== "string" || !result.folder) {
-            throw new Error("The local file helper did not return the file and folder names. Update local-audio.php.");
+            typeof result.folder !== "string" || !result.folder ||
+            typeof result.displayPath !== "string" || !result.displayPath) {
+            throw new Error("The local file helper did not return the file and folder path. Update local-audio.php.");
         }
         url.searchParams.set("id", result.id);
         if (state.currentUrl !== url.href) {
             if (!authorManuallyEdited) author.value = "";
             if (!titleManuallyEdited) title.value = "";
         }
-        if (!title.value.trim()) title.value = `${result.folder}/${result.name}`;
+        else if (!titleManuallyEdited &&
+            (title.value.trim() === lastLocalAudioDefaultTitle ||
+             title.value.trim() === `${result.folder}/${result.name}`)) {
+            title.value = "";
+        }
+        if (!title.value.trim()) {
+            title.value = result.displayPath;
+            lastLocalAudioDefaultTitle = result.displayPath;
+        }
         urlFileName.value = url.href;
         chooseFromNewFolder = false;
         await loadAction(true);
@@ -8758,42 +8768,124 @@ async function saveAction() {
 
 
 /* =========================================================
-   EXPORT CSV
+   EXPORT PLAYLIST
    ========================================================= */
 
-async function exportCSVAction() {
+async function buildM3U(records) {
+    const entries = [];
+    const localItems = [];
+    const omitted = [];
+
+    for (const record of records) {
+        const value = record.urlFileName.trim();
+        if (!value || /[\r\n]/.test(value)) throw new Error("A playlist entry has an invalid URL or path.");
+        const entry = { record, value };
+        entries.push(entry);
+
+        if (isLocalAudioLink(value)) {
+            if (!isLocalServer()) throw new Error("Local audio links can only be exported from their localhost player.");
+            const url = new URL(value, window.location.href);
+            const id = url.searchParams.get("id");
+            if (!/^[a-f0-9]{32}$/.test(id || "")) {
+                throw new Error("A local audio link cannot be converted. Select and save the file again.");
+            }
+            localItems.push({ entry, item: { id } });
+        }
+        else if (/^file:/i.test(value) || value.startsWith("/")) {
+            if (!isLocalServer()) throw new Error("Absolute local paths can only be exported from localhost.");
+            let path = value;
+            if (/^file:/i.test(value)) {
+                const url = new URL(value);
+                if (url.protocol !== "file:" || (url.hostname && url.hostname !== "localhost") || url.search || url.hash) {
+                    throw new Error("A file URL is not a local audio file.");
+                }
+                path = decodeURIComponent(url.pathname);
+            }
+            localItems.push({ entry, item: { path } });
+        }
+        else if (!isHTTP(value) && isAudio(value)) {
+            if (!localAudioFolder) throw new Error("Choose the music library before exporting local files.");
+            const path = folderAudioPath(value);
+            if (!path) throw new Error(`Invalid library path: ${value}`);
+            if (!await findFolderAudio(value)) throw new Error(`File not found in the music library: ${value}`);
+            entry.value = path.parts.join("/");
+        }
+    }
+
+    if (localItems.length) {
+        if (!localAudioFolder?.folderId) throw new Error("Choose the music library before exporting local files.");
+        const result = await localAudioRequest("export-paths", localAudioFolder.folderId, {
+            items: localItems.map(({ item }) => item)
+        });
+        if (!Array.isArray(result.paths) || result.paths.length !== localItems.length) {
+            throw new Error("The local audio helper returned invalid export paths.");
+        }
+        result.paths.forEach((path, index) => {
+            const entry = localItems[index].entry;
+            if (path === null) {
+                entry.omitted = true;
+                omitted.push(entry.record.title || entry.value);
+            }
+            else if (typeof path !== "string" || !path || path.startsWith("/") || /[\r\n]/.test(path)) {
+                throw new Error("The local audio helper returned an invalid library path.");
+            }
+            else entry.value = path;
+        });
+    }
+
+    const lines = ["#EXTM3U", "#EXTENC:UTF-8"];
+    for (const { record, value, omitted: skip } of entries) {
+        if (skip) continue;
+        const info = [record.author, record.title].map(part => String(part || "").replace(/[\r\n]+/g, " ").trim())
+            .filter(Boolean).join(" - ");
+        lines.push(`#EXTINF:-1,${info}`, value.startsWith("#") ? `./${value}` : value);
+    }
+    if (lines.length === 2) throw new Error("No entries remain to export; all local files are outside the music library.");
+    return { text: lines.join("\n") + "\n", omitted };
+}
+
+async function exportPlaylistAction() {
 
     try {
 
-        const records =
-            await getRecords();
-
+        const records = await getRecords();
         if (!records.length) {
-
-            message(
-                "DB is empty."
-            );
-
+            message("DB is empty.");
             return;
         }
 
-        const text =
-            [
-                "Author|Title|urlFileName|urlLyric",
-
-                ...records.map(
-                    r =>
-                        `${r.author}|${r.title}|${r.urlFileName}|${r.urlLyric || ""}`
-                )
-
-            ].join("\n");
+        const exportCSV = document.getElementById("exportCSVCheckbox").checked;
+        const csvRecords = exportCSV
+            ? records.filter(record => typeof record.urlLyric === "string" && record.urlLyric.trim())
+            : [];
+        if (exportCSV && !csvRecords.length) {
+            message("No records have a Docs field to export.");
+            return;
+        }
+        const { text, omitted } = exportCSV
+            ? {
+                text: [
+                    "Author|Title|urlFileName|urlLyric",
+                    ...csvRecords.map(record =>
+                        `${record.author}|${record.title}|${record.urlFileName}|${record.urlLyric || ""}`)
+                ].join("\n"),
+                omitted: []
+            }
+            : await buildM3U(records);
+        const format = exportCSV ? "CSV" : "M3U";
+        const filename = exportCSV ? "songs.csv" : "songs.m3u";
+        const mimeType = exportCSV ? "text/csv" : "audio/x-mpegurl";
+        const note = omitted.length
+            ? `\nOmitted ${omitted.length} file(s) outside the music library:\n${omitted.join("\n")}`
+            : "";
+        const saveNote = !exportCSV && localAudioFolder ? "\nSave the M3U inside the chosen music library." : "";
 
         const blob =
             new Blob(
                 [text],
                 {
                     type:
-                        "text/csv;charset=utf-8"
+                        `${mimeType};charset=utf-8`
                 }
             );
 
@@ -8802,16 +8894,18 @@ async function exportCSVAction() {
 
             try {
 
-                const handle =
-                    await window.showSaveFilePicker({
-                        suggestedName: "songs.csv",
+                const options = {
+                        suggestedName: filename,
                         types: [{
-                            description: "CSV playlist",
+                            description: `${format} playlist`,
                             accept: {
-                                "text/csv": [".csv"]
+                                [mimeType]: [exportCSV ? ".csv" : ".m3u"]
                             }
                         }]
-                    });
+                    };
+                if (!exportCSV && localAudioFolder && !isLocalServer()) options.startIn = localAudioFolder;
+                message(`Choose where to save the playlist.${saveNote}${note}`, "info");
+                const handle = await window.showSaveFilePicker(options);
 
                 const writable =
                     await handle.createWritable();
@@ -8820,7 +8914,7 @@ async function exportCSVAction() {
                 await writable.close();
 
                 message(
-                    "CSV saved: " + handle.name,
+                    `${format} saved: ` + handle.name + saveNote + note,
                     "success"
                 );
 
@@ -8835,7 +8929,7 @@ async function exportCSVAction() {
                     return;
                 }
 
-                // Any other failure: fall back to the download tab below.
+                throw error;
             }
         }
 
@@ -8859,17 +8953,17 @@ async function exportCSVAction() {
             <html>
             <head>
             <meta charset="UTF-8">
-            <title>CSV Export</title>
+            <title>${format} Export</title>
             </head>
             <body>
-            <h2>CSV Export</h2>
+            <h2>${format} Export</h2>
 
             <p>
             <a
                 href="${url}"
-                download="songs.csv"
+                download="${filename}"
             >
-                Download songs.csv
+                Download ${filename}
             </a>
             </p>
 
@@ -8882,7 +8976,7 @@ async function exportCSVAction() {
         tab.document.close();
 
         message(
-            "CSV exported.",
+            `${format} exported.` + saveNote + note,
             "success"
         );
 
@@ -9690,7 +9784,7 @@ document
 document
     .getElementById("exportBtn")
     .onclick =
-    exportCSVAction;
+    exportPlaylistAction;
 
 document
     .getElementById("deleteDbBtn")

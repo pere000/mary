@@ -106,13 +106,46 @@ if ($method === 'POST') {
         ($_SERVER['HTTP_X_LADY_LOCAL_AUDIO'] ?? '') !== '1') {
         localAudioError(403, 'Invalid local file picker request.');
     }
-    if (PHP_OS_FAMILY !== 'Linux' || !function_exists('proc_open')) {
-        localAudioError(500, 'The local audio picker requires Linux, Zenity, and PHP proc_open.');
-    }
     $input = json_decode(file_get_contents('php://input'), true);
     if (!is_array($input)) localAudioError(400, 'Invalid local file picker request.');
     $action = $input['action'] ?? 'file';
+    if ($action === 'export-paths') {
+        $folder = selectedFolder($input['folderId'] ?? null);
+        $items = $input['items'] ?? null;
+        if (!is_array($items) || count($items) > 10000) localAudioError(400, 'Invalid audio path list.');
+        [$lock, $links] = openAudioLinks($home);
+        $paths = [];
+        $prefix = rtrim($folder, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+        foreach ($items as $item) {
+            if (!is_array($item) || count($item) !== 1) localAudioError(400, 'Invalid audio path.');
+            if (isset($item['id']) && is_string($item['id']) && preg_match('/\A[a-f0-9]{32}\z/', $item['id'])) {
+                if (!array_key_exists($item['id'], $links)) localAudioError(404, 'A saved audio link is no longer known.');
+                $path = selectedAudioPath($links[$item['id']], $homePrefix, $types);
+            } elseif (isset($item['path']) && is_string($item['path']) &&
+                str_starts_with($item['path'], '/') && strlen($item['path']) <= 4096 && !str_contains($item['path'], "\0")) {
+                $path = realpath($item['path']);
+                if ($path === false || !str_starts_with($path, $prefix)) {
+                    $paths[] = null;
+                    continue;
+                }
+                if (!is_file($path) || !is_readable($path) || !isset($types[strtolower(pathinfo($path, PATHINFO_EXTENSION))])) {
+                    localAudioError(404, 'A selected library audio file is unavailable.');
+                }
+            } else {
+                localAudioError(400, 'Invalid audio path.');
+            }
+            $paths[] = str_starts_with($path, $prefix) ? substr($path, strlen($prefix)) : null;
+        }
+        flock($lock, LOCK_UN);
+        fclose($lock);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['paths' => $paths]);
+        exit;
+    }
     if ($action !== 'folder' && $action !== 'file') localAudioError(400, 'Invalid local file picker action.');
+    if (PHP_OS_FAMILY !== 'Linux' || !function_exists('proc_open')) {
+        localAudioError(500, 'The local audio picker requires Linux, Zenity, and PHP proc_open.');
+    }
     $start = isset($input['folderId']) ? selectedFolder($input['folderId']) : __DIR__;
     $command = ['zenity', '--file-selection',
         $action === 'folder' ? '--title=Choose an audio folder' : '--title=Choose an audio file or playlist',
@@ -182,8 +215,15 @@ if ($method === 'POST') {
     }
     flock($lock, LOCK_UN);
     fclose($lock);
+    $startPrefix = rtrim($start, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+    $displayPath = basename(dirname($resolved)) . '/' . basename($resolved);
+    if (str_starts_with($resolved, $startPrefix)) {
+        $relativePath = substr($resolved, strlen($startPrefix));
+        $folderName = basename($start);
+        $displayPath = $folderName !== '' ? $folderName . '/' . $relativePath : '/' . $relativePath;
+    }
     header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['id' => $id, 'name' => basename($resolved), 'folder' => basename(dirname($resolved))]);
+    echo json_encode(['id' => $id, 'name' => basename($resolved), 'folder' => basename(dirname($resolved)), 'displayPath' => $displayPath]);
     exit;
 }
 
