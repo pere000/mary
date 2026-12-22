@@ -221,6 +221,16 @@ input {
     gap:8px;
     margin:20px 0;
 }
+#translateBox {
+    display:flex;
+    justify-content:flex-end;
+    align-items:center;
+    flex-wrap:wrap;
+    gap:8px;
+}
+#translateStatus {
+    color:maroon;
+}
 button {
     padding:4px 4px;
     cursor:pointer;
@@ -477,7 +487,7 @@ main.container {
     position: relative;
 }
 
-#autoplayPrompt {
+#autoplayPrompt, #libraryPrompt {
     position: absolute;
     left: 50%;
     top: 30%;
@@ -506,7 +516,7 @@ main.container {
     overflow: hidden;
 }
 
-#autoplayPromptContent {
+#autoplayPromptContent, #libraryPromptContent {
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -516,7 +526,7 @@ main.container {
     text-align: center;
 }
 
-#autoplayPromptContent button {
+#autoplayPromptContent button, #libraryPromptContent button {
     padding: 10px 28px;
     font-size: 17px;
     font-weight: 600;
@@ -794,6 +804,12 @@ main.container {
 
 <main class="container">
 
+<div id="translateBox" class="notranslate" translate="no">
+    <button id="translateBtn" type="button" title="Page text may be sent to Google for translation.">Translate</button>
+    <div id="google_translate_element"></div>
+    <span id="translateStatus" role="status"></span>
+</div>
+
 <div id="autoplayPrompt" role="dialog" aria-live="assertive">
     <div id="autoplayPromptContent">
         <div><b style='color:maroon'>YouTube video ready</b>. <br><b style='font-size:24px;'>Click PLAY to start</b></div>
@@ -801,6 +817,16 @@ main.container {
           <button id="autoplayPlayButton" type="button">PLAY</button>
           <button id="autoplayCancelButton" type="button">CANCEL</button>
       </div>
+    </div>
+</div>
+
+<div id="libraryPrompt" role="dialog" aria-labelledby="libraryPromptText">
+    <div id="libraryPromptContent">
+        <div id="libraryPromptText"></div>
+        <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
+          <button id="libraryPromptOK" type="button">OK</button>
+          <button id="libraryPromptCancel" type="button">CANCEL</button>
+        </div>
     </div>
 </div>
 
@@ -822,14 +848,12 @@ main.container {
     <div class="buttons">
         <button id="playBtn" style='background-color:navy;color:white;'><b>PLAY</b></button>
         <button id="stopBtn">STOP</button>
-        <button id="localAudioFolderBtn" type="button">CHOOSE MUSIC LIBRARY</button>
-        <button id="loadBtn">LOAD</button>
-        <button id="localAudioPickerBtn" type="button" hidden>LOCAL AUDIO FILES</button>
+        <button id="localAudioPickerBtn" type="button">SELECT FILE</button>
         <button id="openYoutubeBtn" style='display:none;' disabled>OPEN YOUTUBE</button>
         <button id='lyricBtn' style='display:none;'>SHOW LYRIC</button>
         <button id="saveBtn" style='background-color:navy;color:white;'>SAVE</button><label><input id="saveSongCheckbox" type="checkbox" style="width:auto">SONG</label>
-        <button id="recordSongBtn" type="button">RECORD RADIO</button>
         <button id="exportBtn">EXPORT PLAYLIST</button><label><input id="exportCSVCheckbox" type="checkbox" style="width:auto">CSV</label>
+        <button id="recordSongBtn" type="button">RECORD RADIO</button>
         <button id="deleteDbBtn">DELETE DB</button><br>
         <button id="repairDbBtn" style="display:none;background:#8b0000;color:navy;">REPAIR DB</button>
         <span id="dbVersionNote" style="display:none;font-size:11px;color:#555;margin-left:4px;">fG</span>
@@ -2073,6 +2097,83 @@ async function ensureDB() {
     }
 
     return database;
+}
+
+function libraryMetadata(operation, value, expectedRevision = null) {
+    return new Promise((resolve, reject) => {
+        const request = indexedDB.open(`${DB_NAME}_Library`, 1);
+        let blocked = false;
+        request.onupgradeneeded = () => {
+            request.result.createObjectStore("state");
+        };
+        request.onerror = () => reject(request.error || new Error("Could not open music library state."));
+        request.onblocked = () => {
+            blocked = true;
+            reject(new Error("Music library state is blocked by another tab."));
+        };
+        request.onsuccess = () => {
+            const database = request.result;
+            if (blocked) {
+                database.close();
+                return;
+            }
+            let result;
+            let tx;
+            let changed = false;
+            try {
+                tx = database.transaction("state", operation === "read" ? "readonly" : "readwrite");
+                const store = tx.objectStore("state");
+                const item = store.get("library");
+                item.onsuccess = () => {
+                    if (operation === "read") {
+                        result = item.result;
+                    }
+                    else if ((item.result?.revision || null) !== expectedRevision) {
+                        changed = true;
+                        tx.abort();
+                    }
+                    else {
+                        store.put(value, "library");
+                    }
+                };
+            }
+            catch (error) {
+                database.close();
+                reject(error);
+                return;
+            }
+            tx.oncomplete = () => { database.close(); resolve(result); };
+            tx.onabort = tx.onerror = () => {
+                const error = changed
+                    ? new Error("The music library changed in another tab. Try again.")
+                    : tx.error || new Error("Could not save music library state.");
+                database.close();
+                reject(error);
+            };
+        };
+    });
+}
+
+async function clearBackedUpRecords(records) {
+    const database = await ensureDB();
+    return new Promise((resolve, reject) => {
+        const tx = database.transaction(STORE_NAME, "readwrite");
+        const store = tx.objectStore(STORE_NAME);
+        const request = store.getAll();
+        let changed = false;
+        request.onsuccess = () => {
+            if (JSON.stringify(request.result) !== JSON.stringify(records)) {
+                changed = true;
+                tx.abort();
+                return;
+            }
+            store.clear();
+        };
+        tx.oncomplete = resolve;
+        tx.onabort = tx.onerror = () => reject(changed
+            ? new Error("The database changed during backup. Nothing was deleted; try again.")
+            : tx.error || new Error("Could not clear the backed-up database."));
+    });
 }
 
 
@@ -6926,7 +7027,7 @@ function nativeAudioFolder(folderId, name, parts = []) {
 
 function offerFolderRecovery(text) {
     folderSelectionOffered = true;
-    message(`${text}\nChoose another folder with CHOOSE MUSIC LIBRARY, then click LOAD to pick a file.`, "error");
+    message(`${text}\nUse SELECT FILE to choose a music library and file.`, "error");
 }
 
 function releaseFolderAudio() {
@@ -7034,47 +7135,6 @@ function tryFolderMediaFallback(value, generation) {
     return promise;
 }
 
-document.getElementById("localAudioFolderBtn").addEventListener("click", async () => {
-    if (isLocalServer()) {
-        try {
-            const result = await localAudioRequest("folder", localAudioFolder?.folderId);
-            if (result.cancelled) return;
-            if (!/^[a-f0-9]{32}$/.test(result.folderId) || typeof result.folder !== "string" || !result.folder) {
-                throw new Error("The local file helper returned an invalid folder.");
-            }
-            localAudioFolder = nativeAudioFolder(result.folderId, result.folder);
-            folderSelectionOffered = false;
-            chooseFromNewFolder = true;
-            message(`Audio folder selected: ${result.folder}. Click LOAD to pick a file.`, "success");
-        }
-        catch (error) {
-            console.error("Could not select the audio folder:", error);
-            message(`Could not select the audio folder: ${error.message}`, "error");
-        }
-        return;
-    }
-    if (!window.showDirectoryPicker) {
-        message("Choosing an audio folder requires a browser that supports the File System Access API, such as Chrome or Edge.", "error");
-        return;
-    }
-    try {
-        localAudioFolder = await window.showDirectoryPicker({ mode: "read" });
-        if (folderSelectionOffered) {
-            folderSelectionOffered = false;
-            chooseFromNewFolder = true;
-            message(`Audio folder selected: ${localAudioFolder.name}. Click LOAD to pick a file.`, "success");
-        }
-        else {
-            message(`Audio folder selected: ${localAudioFolder.name}. Load a playlist or press PLAY.`, "success");
-        }
-    }
-    catch (error) {
-        if (error.name === "AbortError") return;
-        console.error("Could not select the audio folder:", error);
-        message(`Could not select the audio folder: ${error.message}`, "error");
-    }
-});
-
 if (isLocalServer()) {
     recordingStatus.textContent = "Record MP3 or FLAC radio streams, or convert AAC to MP3 using the local PHP server and FFmpeg.";
 }
@@ -7092,7 +7152,7 @@ async function loadAction(preserveAudioFields = false) {
         folderSelectionOffered = false;
         if (!value || chooseFromNewFolder) {
 
-            const selected = await chooseFileFromFolder();
+            const selected = await selectFileAction();
             if (selected !== false) chooseFromNewFolder = false;
 
             return;
@@ -7305,7 +7365,7 @@ async function loadAction(preserveAudioFields = false) {
                 error = folderError;
             }
         }
-        offerFolderRecovery("LOAD error:\n" + error.message);
+        offerFolderRecovery("Loading error:\n" + error.message);
     }
 
     updateDebug();
@@ -7318,10 +7378,190 @@ async function loadAction(preserveAudioFields = false) {
 
 const localAudioPickerBtn = document.getElementById("localAudioPickerBtn");
 let lastLocalAudioDefaultTitle = "";
-localAudioPickerBtn.hidden = !isLocalServer();
-localAudioPickerBtn.addEventListener("click", selectReusableLocalAudio);
+let selectingLibraryFile = false;
+localAudioPickerBtn.addEventListener("click", selectFileAction);
 
-async function selectReusableLocalAudio() {
+function confirmLibraryStep(text) {
+    const prompt = document.getElementById("libraryPrompt");
+    const ok = document.getElementById("libraryPromptOK");
+    const cancel = document.getElementById("libraryPromptCancel");
+    document.getElementById("libraryPromptText").textContent = text;
+    prompt.style.display = "flex";
+    ok.focus();
+    return new Promise(resolve => {
+        function finish(accepted) {
+            prompt.style.display = "none";
+            ok.onclick = null;
+            cancel.onclick = null;
+            prompt.removeEventListener("keydown", onKeyDown);
+            resolve(accepted);
+        }
+        function onKeyDown(event) {
+            if (event.key === "Escape") finish(false);
+        }
+        ok.onclick = () => finish(true);
+        cancel.onclick = () => finish(false);
+        prompt.addEventListener("keydown", onKeyDown);
+    });
+}
+
+function completeCSVBackup(records) {
+    const fields = ["author", "title", "urlFileName", "urlLyric"];
+    const allowed = new Set(["id", ...fields]);
+    const lines = ["Author|Title|urlFileName|urlLyric"];
+    for (const record of records) {
+        if (Object.keys(record).some(key => !allowed.has(key))) {
+            throw new Error("A record contains extra data that cannot be preserved in a CSV backup. Nothing was deleted.");
+        }
+        const values = fields.map(field => {
+            const value = record[field] ?? "";
+            if (typeof value !== "string" || /[|\r\n]/.test(value)) {
+                throw new Error("A record contains data that cannot be preserved in a CSV backup. Nothing was deleted.");
+            }
+            return value;
+        });
+        lines.push(values.join("|"));
+    }
+    return lines.join("\n");
+}
+
+async function saveLibraryBackup(records) {
+    const text = completeCSVBackup(records);
+    if (!window.showSaveFilePicker) {
+        throw new Error("This browser cannot confirm that a backup was saved. The database was not changed.");
+    }
+    const handle = await window.showSaveFilePicker({
+        suggestedName: "music-library-backup.csv",
+        types: [{ description: "CSV playlist backup", accept: { "text/csv": [".csv"] } }]
+    });
+    const writable = await handle.createWritable();
+    try {
+        await writable.write(new Blob([text], { type: "text/csv;charset=utf-8" }));
+        await writable.close();
+    }
+    catch (error) {
+        if (typeof writable.abort === "function") {
+            try { await writable.abort(); }
+            catch (abortError) { console.error("Could not abort the backup file:", abortError); }
+        }
+        throw error;
+    }
+}
+
+async function sameMusicLibrary(previous, candidate) {
+    if (previous.kind !== candidate.kind) return false;
+    if (candidate.kind === "native") return previous.key === candidate.key;
+    if (!previous.handle || typeof previous.handle.isSameEntry !== "function") {
+        throw new Error("The saved music library cannot be compared. The database was not changed.");
+    }
+    return previous.handle.isSameEntry(candidate.handle);
+}
+
+async function activateMusicLibrary(candidate) {
+    const previous = await libraryMetadata("read");
+    const active = { revision: crypto.randomUUID(), status: "active", library: candidate.identity };
+    if (!previous) {
+        await libraryMetadata("write", active, null);
+        return true;
+    }
+    if (previous.status === "active" && await sameMusicLibrary(previous.library, candidate.identity)) return true;
+
+    const records = await getRecords();
+    if (records.length) {
+        const approved = await confirmLibraryStep(
+            `Changing the music library will save a complete CSV backup of ${records.length} record(s), ` +
+            "then clear the database for the new library. Click OK to choose where to save the backup, or CANCEL to keep the current library."
+        );
+        if (!approved) return false;
+        await saveLibraryBackup(records);
+    }
+
+    const pending = { revision: crypto.randomUUID(), status: "pending" };
+    await libraryMetadata("write", pending, previous.revision);
+    await clearBackedUpRecords(records);
+    try {
+        await libraryMetadata("write", active, pending.revision);
+    }
+    catch (error) {
+        const detail = records.length ? "The database was backed up and cleared" : "The database was empty";
+        throw new Error(`${detail}, but the new library could not be saved: ${error.message}`);
+    }
+    return true;
+}
+
+async function selectFileAction() {
+    if (selectingLibraryFile) return false;
+    selectingLibraryFile = true;
+    localAudioPickerBtn.disabled = true;
+    let activated = false;
+    try {
+        const approved = await confirmLibraryStep(
+            "Choose a music library, then select a file inside it. Choosing a different library will require a complete database backup before the old list is cleared."
+        );
+        if (!approved) return false;
+
+        let candidate;
+        let selection;
+        if (isLocalServer()) {
+            const result = await localAudioRequest("folder", localAudioFolder?.folderId);
+            if (result.cancelled) return false;
+            if (!/^[a-f0-9]{32}$/.test(result.folderId) ||
+                !/^[a-f0-9]{64}$/.test(result.libraryKey) ||
+                typeof result.folder !== "string" || !result.folder) {
+                throw new Error("The local file helper returned an invalid music library. Update local-audio.php.");
+            }
+            candidate = {
+                folder: nativeAudioFolder(result.folderId, result.folder),
+                identity: { kind: "native", key: result.libraryKey }
+            };
+            selection = await localAudioRequest("file", result.folderId, { withinFolder: true });
+            if (selection.cancelled) return false;
+        }
+        else {
+            if (!window.showDirectoryPicker || !window.showOpenFilePicker) {
+                throw new Error("SELECT FILE requires a browser with folder and file pickers, such as Chrome or Edge.");
+            }
+            const folder = await window.showDirectoryPicker({ mode: "read" });
+            candidate = { folder, identity: { kind: "browser", handle: folder } };
+            if (!await confirmLibraryStep(`Music library selected: ${folder.name}. Click OK to choose a file inside it.`)) return false;
+            const [handle] = await window.showOpenFilePicker({
+                startIn: folder,
+                multiple: false,
+                types: [{
+                    description: "Playlists and audio",
+                    accept: { "application/octet-stream": [".csv", ".m3u", ".m3u8", ".pls", ".xspf", ".mp3", ".wav", ".ogg", ".oga", ".m4a", ".aac", ".flac", ".webm"] }
+                }]
+            });
+            const relative = await folder.resolve(handle);
+            if (!relative?.length) throw new Error("Choose a file inside the selected music library.");
+            selection = { file: await handle.getFile(), relative };
+        }
+
+        if (!await activateMusicLibrary(candidate)) return false;
+        activated = true;
+        localAudioFolder = candidate.folder;
+        folderSelectionOffered = false;
+        chooseFromNewFolder = false;
+        if (isLocalServer()) return await selectReusableLocalAudio(selection);
+        await chooseLocalFile(selection.file, selection.relative.join("/"), [candidate.folder.name, ...selection.relative].join("/"));
+        return true;
+    }
+    catch (error) {
+        if (error.name === "AbortError") {
+            message(activated ? "File selection cancelled." : "Selection or backup cancelled; the database was not cleared.", "info");
+            return false;
+        }
+        console.error("Could not select the music library and file:", error);
+        message(`Could not select the music library and file: ${error.message}`, "error");
+        return false;
+    }
+    finally {
+        selectingLibraryFile = false;
+        localAudioPickerBtn.disabled = false;
+    }
+}
+
+async function selectReusableLocalAudio(selectedResult = null) {
     if (!isLocalServer()) {
         message("Reusable local audio links require the localhost PHP server.", "error");
         return;
@@ -7329,7 +7569,7 @@ async function selectReusableLocalAudio() {
     localAudioPickerBtn.disabled = true;
     try {
         const url = new URL("local-audio.php", window.location.href);
-        const result = await localAudioRequest("file", localAudioFolder?.folderId);
+        const result = selectedResult || await localAudioRequest("file", localAudioFolder?.folderId);
         if (result.cancelled) return false;
         if (result.kind === "playlist") {
             if (typeof result.name !== "string" || typeof result.content !== "string") {
@@ -9762,11 +10002,6 @@ audio.addEventListener(
    ========================================================= */
 
 document
-    .getElementById("loadBtn")
-    .onclick =
-    loadAction;
-
-document
     .getElementById("playBtn")
     .onclick =
     playAction;
@@ -10323,6 +10558,60 @@ window.addEventListener(
     }
 );
 
+</script>
+
+<script>
+(function setupGoogleTranslate() {
+    const button = document.getElementById("translateBtn");
+    const status = document.getElementById("translateStatus");
+    let loading = false;
+    let ready = false;
+    let timeout;
+    let script;
+
+    function fail() {
+        if (!loading) return;
+        loading = false;
+        clearTimeout(timeout);
+        script.remove();
+        button.disabled = false;
+        button.textContent = "Translate";
+        status.textContent = "Google Translate is unavailable. Try again or use your browser's translate feature.";
+    }
+
+    window.googleTranslateElementInit = function () {
+        if (!loading || ready) return;
+        try {
+            new window.google.translate.TranslateElement({
+                pageLanguage: "en",
+                layout: window.google.translate.TranslateElement.InlineLayout.SIMPLE,
+                autoDisplay: false
+            }, "google_translate_element");
+            ready = true;
+            loading = false;
+            clearTimeout(timeout);
+            button.hidden = true;
+            status.textContent = "";
+        }
+        catch (error) {
+            console.error("Could not initialize Google Translate:", error);
+            fail();
+        }
+    };
+
+    button.addEventListener("click", function () {
+        if (loading || ready) return;
+        loading = true;
+        button.disabled = true;
+        button.textContent = "Loading…";
+        status.textContent = "";
+        script = document.createElement("script");
+        script.src = "https://translate.google.com/translate_a/element.js?cb=googleTranslateElementInit";
+        script.onerror = fail;
+        timeout = setTimeout(fail, 15000);
+        document.head.appendChild(script);
+    });
+})();
 </script>
 
 

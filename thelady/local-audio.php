@@ -180,10 +180,18 @@ if ($method === 'POST') {
         $folderId = bin2hex(random_bytes(16));
         $_SESSION['audioFolders'][$folderId] = $resolved;
         header('Content-Type: application/json; charset=utf-8');
-        echo json_encode(['folderId' => $folderId, 'folder' => basename($resolved)]);
+        echo json_encode([
+            'folderId' => $folderId,
+            'folder' => basename($resolved),
+            'libraryKey' => hash('sha256', $resolved)
+        ]);
         exit;
     }
     if (!is_file($resolved)) localAudioError(400, 'The selected item is not a file.');
+    if (($input['withinFolder'] ?? false) === true &&
+        (!isset($input['folderId']) || !str_starts_with($resolved, rtrim($start, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR))) {
+        localAudioError(400, 'Choose a file inside the selected music library.');
+    }
     $extension = strtolower(pathinfo($resolved, PATHINFO_EXTENSION));
     if (isset($playlistTypes[$extension])) {
         if (filesize($resolved) > 10 * 1024 * 1024) localAudioError(413, 'The selected playlist is too large.');
